@@ -107,3 +107,17 @@ export function readDeclaredSize(glyphs: PageGlyph[]): { width: number; height: 
   }
   return null;
 }
+
+/**
+ * Chart title: the line of the largest non-symbol text on the page, topmost
+ * if several lines share that size ("What Dwells in the Dark", Arial 20 at the
+ * top of every MacStitch / WinStitch sheet). '' if the page has no text.
+ */
+export function readTitle(glyphs: PageGlyph[]): string {
+  const text = glyphs.filter((g) => g.family === null);
+  if (text.length === 0) return '';
+  const size = Math.max(...text.map((g) => g.size));
+  const big = text.filter((g) => g.size > size - 0.1);
+  const top = Math.min(...big.map((g) => g.y));
+  return join(words(big.filter((g) => g.y - top <= TEXT_LINE_TOLERANCE)));
+}
