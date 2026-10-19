@@ -1,0 +1,78 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Progress } from '../../src/core/progress';
+import {
+  _resetDbForTests, deleteChart, findChartByHash, listCharts, loadProgress,
+  saveChart, saveProgress, sha256, type StoredChart,
+} from '../../src/core/storage';
+import { createSaveScheduler } from '../../src/core/saveScheduler';
+
+const stored: StoredChart = {
+  id: 'c1', pdfHash: 'abc', createdAt: 1,
+  chart: { title: 't', width: 2, height: 2, symbols: [''], cells: new Uint16Array(4), key: [] },
+};
+
+describe('storage', () => {
+  beforeEach(async () => { await _resetDbForTests(); });
+
+  it('round-trips chart and progress, deletes all', async () => {
+    await saveChart(stored, new Blob(['pdf']));
+    expect(await findChartByHash('abc')).toMatchObject({ id: 'c1' });
+    expect(await findChartByHash('zzz')).toBeUndefined();
+    const p = new Progress(10);
+    p.apply([1, 2], true, 5);
+    await saveProgress('c1', p);
+    const q = await loadProgress('c1', 10);
+    expect(q.countStitched()).toBe(2);
+    expect(q.markedAt[1]).toBe(5);
+    expect((await loadProgress('c1', 11)).countStitched()).toBe(0);
+    expect((await loadProgress('nope', 3)).countStitched()).toBe(0);
+    await deleteChart('c1');
+    expect(await listCharts()).toEqual([]);
+    expect((await loadProgress('c1', 10)).countStitched()).toBe(0);
+  });
+
+  it('sha256 gives lowercase hex', async () => {
+    expect(await sha256(new TextEncoder().encode('abc').buffer as ArrayBuffer))
+      .toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  });
+});
+
+describe('saveScheduler', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('flush saves immediately; timer saves after delay', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    const s = createSaveScheduler(save);
+    s.touch(); await s.flush();
+    expect(save).toHaveBeenCalledTimes(1);
+    await s.flush();
+    expect(save).toHaveBeenCalledTimes(1);
+    s.touch(); vi.advanceTimersByTime(400); await Promise.resolve();
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('touch during a save triggers another save', async () => {
+    let release!: () => void;
+    const save = vi.fn()
+      .mockImplementationOnce(() => new Promise<void>((r) => { release = r; }))
+      .mockResolvedValue(undefined);
+    const s = createSaveScheduler(save);
+    s.touch(); vi.advanceTimersByTime(400);
+    expect(save).toHaveBeenCalledTimes(1);
+    s.touch();
+    release();
+    await s.flush();
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers after a failed save', async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValue(undefined);
+    const s = createSaveScheduler(save);
+    s.touch();
+    await expect(s.flush()).rejects.toThrow('x');
+    await s.flush();
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+});
