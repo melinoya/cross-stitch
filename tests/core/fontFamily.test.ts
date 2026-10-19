@@ -34,6 +34,8 @@ describe('fontFamily', () => {
 });
 
 describe('symbolId', () => {
+  const PUA_F024 = String.fromCodePoint(0xf024);
+
   it('creates symbol ID from family and unicode character', () => {
     expect(symbolId('ursa', 'K')).toBe('ursa:K');
     expect(symbolId('courier', 'I')).toBe('courier:I');
@@ -46,7 +48,7 @@ describe('symbolId', () => {
 
   it('uses cid fallback for Private Use Area characters', () => {
     // U+F024 is in the Private Use Area (U+E000–U+F8FF)
-    expect(symbolId('ursa', '', 15)).toBe('ursa:cid15');
+    expect(symbolId('ursa', PUA_F024, 15)).toBe('ursa:cid15');
   });
 
   it('uses cid fallback for control characters', () => {
@@ -63,7 +65,7 @@ describe('symbolId', () => {
 
   it('throws error when charCode is missing for fallback cases', () => {
     expect(() => symbolId('ursa', '')).toThrow();
-    expect(() => symbolId('ursa', '')).toThrow();
+    expect(() => symbolId('ursa', PUA_F024)).toThrow();
     expect(() => symbolId('ursa', ' ')).toThrow();
   });
 
