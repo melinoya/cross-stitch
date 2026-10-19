@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fontFamily, symbolId } from '../../src/core/fontFamily';
+import { fontFamily } from '../../src/core/fontFamily';
+import { symbolId } from '../../src/core/types';
 
 describe('fontFamily', () => {
   it('extracts ursa from prefix-stripped Ursasoftware', () => {

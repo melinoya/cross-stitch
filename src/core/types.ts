@@ -45,28 +45,18 @@ export function symbolId(
   unicode: string,
   charCode?: number
 ): SymbolId {
-  // Check if unicode needs fallback
-  if (
+  // Check if unicode needs CID fallback
+  const charCodeOfUnicode = unicode.charCodeAt(0);
+  const needsCid =
     unicode === '' ||
     /^\s+$/.test(unicode) || // whitespace
-    /^[\p{Cc}\p{Cf}]$/u.test(unicode) // control characters
-  ) {
-    // Fallback to CID format
-    if (charCode === undefined) {
-      throw new Error(
-        `charCode required for empty, whitespace, or control character unicode in family ${family}`
-      );
-    }
-    return `${family}:cid${charCode}`;
-  }
+    /^[\p{Cc}\p{Cf}]$/u.test(unicode) || // control characters
+    (charCodeOfUnicode >= 0xe000 && charCodeOfUnicode <= 0xf8ff); // Private Use Area
 
-  // Check for Private Use Area (U+E000–U+F8FF)
-  const charCodeOfUnicode = unicode.charCodeAt(0);
-  if (charCodeOfUnicode >= 0xe000 && charCodeOfUnicode <= 0xf8ff) {
-    // Fallback to CID format
+  if (needsCid) {
     if (charCode === undefined) {
       throw new Error(
-        `charCode required for Private Use Area character U+${charCodeOfUnicode.toString(16).toUpperCase().padStart(4, '0')} in family ${family}`
+        `charCode required for empty, whitespace, control, or Private Use Area character in family ${family}`
       );
     }
     return `${family}:cid${charCode}`;
