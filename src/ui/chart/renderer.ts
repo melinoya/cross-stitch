@@ -125,16 +125,21 @@ export function symbolColors(chart: Chart): string[] {
   });
 }
 
-export type GlyphFont = 'courier' | 'ursa' | 'cid';
+export type GlyphFont = 'courier' | 'ursa' | 'cid-courier' | 'cid-ursa';
 
-/** What to draw for a symbol: its glyph by unicode, or the CID number in a circle (Ruling 5). */
+/**
+ * What to draw for a symbol: its glyph by unicode, or the CID number in a
+ * frame (Ruling 5). The family stays visible: courier glyphs in monospace,
+ * ursa in bold serif; courier CIDs in a circle, ursa CIDs in a rounded square.
+ */
 export function symbolLabel(id: SymbolId): { font: GlyphFont; text: string } {
   const colon = id.indexOf(':');
   if (colon < 0) return { font: 'courier', text: '' };
   const family = id.slice(0, colon) === 'ursa' ? 'ursa' : 'courier';
   const rest = id.slice(colon + 1);
   const cid = /^cid(\d+)$/.exec(rest);
-  return cid ? { font: 'cid', text: cid[1] } : { font: family, text: rest };
+  if (cid) return { font: family === 'ursa' ? 'cid-ursa' : 'cid-courier', text: cid[1] };
+  return { font: family, text: rest };
 }
 
 // ---------------------------------------------------------------- bitmaps
@@ -321,32 +326,40 @@ function flushCells(layer: Layer, cells: readonly number[], width: number): void
 }
 
 /** Per-symbol draw data, computed once per chart and colour list. */
-interface Glyphs {
-  font: Uint8Array; // 0 courier, 1 ursa, 2 cid, 3 nothing (index 0 / empty text)
+export interface Glyphs {
+  /** FONT_CODE of the symbol, NO_GLYPH for index 0 / empty text. */
+  font: Uint8Array;
   text: string[];
+  /** CID labels: 0 for 1-2 digits, 1 for 3, 2 for 4 and more (smaller text to fit the frame). */
+  textSize: Uint8Array;
   /** 1 when the thread colour is light, so the cross is drawn dark. */
   lightThread: Uint8Array;
 }
 
-const FONT_CODE: Record<GlyphFont, number> = { courier: 0, ursa: 1, cid: 2 };
+const FONT_CODE: Record<GlyphFont, number> = { courier: 0, ursa: 1, 'cid-courier': 2, 'cid-ursa': 3 };
+const NO_GLYPH = 255;
 
-function buildGlyphs(chart: Chart, colors: string[]): Glyphs {
+export function buildGlyphs(chart: Chart, colors: string[]): Glyphs {
   const n = chart.symbols.length;
   const font = new Uint8Array(n);
   const text: string[] = new Array<string>(n);
   const lightThread = new Uint8Array(n);
+  const textSize = new Uint8Array(n);
   for (let s = 0; s < n; s++) {
     const label = symbolLabel(chart.symbols[s]);
     text[s] = label.text;
-    font[s] = s === 0 || label.text === '' ? 3 : FONT_CODE[label.font];
+    font[s] = s === 0 || label.text === '' ? NO_GLYPH : FONT_CODE[label.font];
+    textSize[s] = label.text.length <= 2 ? 0 : label.text.length === 3 ? 1 : 2;
     const c = parseColor(colors[s] ?? '');
     // Relative luminance, sRGB approximated.
     lightThread[s] = c && 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 140 ? 1 : 0;
   }
-  return { font, text, lightThread };
+  return { font, text, textSize, lightThread };
 }
 
 export interface RenderCache {
+  /** Font strings for a cell size in device px, rebuilt only when it changes. */
+  fonts(S: number): SymbolFonts;
   /** Brings the cached bitmaps up to date with `s` and returns them. */
   sync(s: RenderState, theme: Theme): {
     overview: CanvasImageSource;
@@ -417,7 +430,13 @@ export function createRenderCache(): RenderCache {
     };
   }
 
-  return { sync };
+  let fontsMemo: SymbolFonts | null = null;
+  function fonts(S: number): SymbolFonts {
+    if (!fontsMemo || fontsMemo.S !== S) fontsMemo = symbolFonts(S);
+    return fontsMemo;
+  }
+
+  return { sync, fonts };
 }
 
 // ---------------------------------------------------------------- drawing
@@ -467,7 +486,7 @@ export function drawChart(
   const level = levelOfDetail(v.scale);
   if (level !== 'overview') {
     drawCrosses(ctx, s, layers.glyphs, c0, r0, c1, r1, S, ox, oy);
-    if (level === 'symbols') drawSymbols(ctx, s, layers.glyphs, theme, c0, r0, c1, r1, S, ox, oy);
+    if (level === 'symbols') drawSymbols(ctx, s, layers.glyphs, cache.fonts(S), theme, c0, r0, c1, r1, S, ox, oy);
   }
 
   if (layers.dim) ctx.drawImage(layers.dim, c0, r0, cw, ch, bx, by, cw * S, ch * S);
@@ -519,10 +538,32 @@ function drawCrosses(
   ctx.stroke(onDark);
 }
 
+/** ctx.font strings for one cell size: courier, ursa, and CID text by textSize. */
+export interface SymbolFonts {
+  S: number;
+  courier: string;
+  ursa: string;
+  cid: [string, string, string];
+}
+
+export function symbolFonts(S: number): SymbolFonts {
+  return {
+    S,
+    courier: `${Math.round(S * 0.78)}px ${MONO}`,
+    ursa: `bold ${Math.round(S * 0.72)}px ${SERIF}`,
+    cid: [
+      `bold ${Math.round(S * 0.42)}px ${SANS}`,
+      `bold ${Math.round(S * 0.3)}px ${SANS}`,
+      `bold ${Math.round(S * 0.23)}px ${SANS}`,
+    ],
+  };
+}
+
 function drawSymbols(
   ctx: CanvasRenderingContext2D,
   s: RenderState,
   g: Glyphs,
+  fonts: SymbolFonts,
   theme: Theme,
   c0: number,
   r0: number,
@@ -535,18 +576,15 @@ function drawSymbols(
   const { cells, width } = s.chart;
   const stitched = s.progress.stitched;
   const half = S / 2;
+  const radius = S * 0.4;
   ctx.fillStyle = theme.ink;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  // One pass per font so ctx.font is set once per pass, not per cell.
-  const fonts = [
-    `${Math.round(S * 0.78)}px ${MONO}`,
-    `bold ${Math.round(S * 0.72)}px ${SERIF}`,
-    `bold ${Math.round(S * 0.42)}px ${SANS}`,
-  ];
-  for (let f = 0; f < 3; f++) {
-    let fontSet = false;
-    const circles = f === 2 ? new Path2D() : null;
+  // One pass per font code so ctx.font changes once per pass (CID passes:
+  // once per text size in use), never per cell.
+  for (let f = 0; f < 4; f++) {
+    let current = -1;
+    const frames = f >= 2 ? new Path2D() : null;
     for (let r = r0; r <= r1; r++) {
       const y = oy + r * S + half;
       const base = r * width;
@@ -554,22 +592,25 @@ function drawSymbols(
         const i = base + c;
         const sym = cells[i];
         if (g.font[sym] !== f || stitched[i]) continue;
-        if (!fontSet) {
-          ctx.font = fonts[f];
-          fontSet = true;
+        const size = f >= 2 ? g.textSize[sym] : 0;
+        if (size !== current) {
+          ctx.font = f === 0 ? fonts.courier : f === 1 ? fonts.ursa : fonts.cid[size];
+          current = size;
         }
         const x = ox + c * S + half;
         ctx.fillText(g.text[sym], x, y + (f === 0 ? S * 0.04 : 0));
-        if (circles) {
-          circles.moveTo(x + S * 0.4, y);
-          circles.arc(x, y, S * 0.4, 0, Math.PI * 2);
+        if (f === 2) {
+          frames!.moveTo(x + radius, y);
+          frames!.arc(x, y, radius, 0, Math.PI * 2);
+        } else if (f === 3) {
+          frames!.roundRect(x - radius, y - radius, 2 * radius, 2 * radius, radius * 0.35);
         }
       }
     }
-    if (circles && fontSet) {
+    if (frames && current >= 0) {
       ctx.strokeStyle = theme.ink;
       ctx.lineWidth = Math.max(1, S * 0.05);
-      ctx.stroke(circles);
+      ctx.stroke(frames);
     }
   }
 }

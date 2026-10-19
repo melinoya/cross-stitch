@@ -130,7 +130,14 @@ export function ChartCanvas({ state, mode, onViewport, onTap, onStroke }: ChartC
       drawChart(ctx, s, z.w, z.h, z.dpr, t, cache);
     });
   });
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(
+    () => () => {
+      // Reset too: StrictMode unmounts and remounts, and a stale id would block all later frames.
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+    },
+    [],
+  );
 
   // ---- gestures
   function emit(v: Viewport) {

@@ -3,12 +3,14 @@ import { applyMarks, createProgress } from '../../src/core/progress';
 import type { Chart } from '../../src/core/types';
 import {
   DEFAULT_THEME,
+  buildGlyphs,
   buildHighlightLayers,
   buildOverview,
   levelOfDetail,
   parseColor,
   rulerLabelStep,
   symbolColors,
+  symbolFonts,
   symbolLabel,
   updateOverview,
 } from '../../src/ui/chart/renderer';
@@ -105,8 +107,28 @@ describe('symbolColors and symbolLabel', () => {
   it('labels unicode symbols by their glyph and cid symbols by number', () => {
     expect(symbolLabel('courier:K')).toEqual({ font: 'courier', text: 'K' });
     expect(symbolLabel("ursa:'")).toEqual({ font: 'ursa', text: "'" });
-    expect(symbolLabel('ursa:cid15')).toEqual({ font: 'cid', text: '15' });
+    expect(symbolLabel('ursa:cid15')).toEqual({ font: 'cid-ursa', text: '15' });
+    expect(symbolLabel('courier:cid15')).toEqual({ font: 'cid-courier', text: '15' });
     expect(symbolLabel('')).toEqual({ font: 'courier', text: '' });
+  });
+});
+
+describe('buildGlyphs', () => {
+  it('keeps courier and ursa CID symbols apart and sizes long numbers down', () => {
+    const chart = tiny(1, 1, [1], ['', 'courier:cid5', 'ursa:cid5', 'ursa:cid123', 'courier:K', 'ursa:K']);
+    const g = buildGlyphs(chart, ['', '', '', '', '', '']);
+    expect(g.text[1]).toBe(g.text[2]);
+    expect(g.font[1]).not.toBe(g.font[2]);
+    expect(g.font[4]).not.toBe(g.font[5]);
+    expect(g.textSize[2]).toBe(0);
+    expect(g.textSize[3]).toBe(1);
+  });
+
+  it('symbolFonts shrinks CID text for longer numbers', () => {
+    const f = symbolFonts(40);
+    const px = (font: string) => Number(/(\d+)px/.exec(font)![1]);
+    expect(px(f.cid[0])).toBeGreaterThan(px(f.cid[1]));
+    expect(px(f.cid[1])).toBeGreaterThan(px(f.cid[2]));
   });
 });
 
