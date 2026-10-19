@@ -113,7 +113,7 @@ export function createGestureRecognizer(getMode: () => Mode) {
     }
   }
 
-  function up(id: number, x: number, y: number, t: number): GestureEvent[] {
+  function release(id: number, x: number, y: number, t: number, cancelled: boolean): GestureEvent[] {
     const p = pointers.get(id);
     if (!p) return [];
     pointers.delete(id);
@@ -122,7 +122,9 @@ export function createGestureRecognizer(getMode: () => Mode) {
     switch (wasPhase) {
       case 'pending': {
         const moved = Math.hypot(x - p.startX, y - p.startY);
-        return moved < TAP_DISTANCE && t - p.startT < TAP_TIME ? [{ type: 'tap', px: x, py: y }] : [];
+        if (cancelled || moved >= TAP_DISTANCE) return [];
+        // Mark mode: a deliberate slow press is still a tap. View mode: 300 ms limit.
+        return getMode() === 'mark' || t - p.startT < TAP_TIME ? [{ type: 'tap', px: x, py: y }] : [];
       }
       case 'stroke':
         return [{ type: 'stroke-end' }];
@@ -138,5 +140,18 @@ export function createGestureRecognizer(getMode: () => Mode) {
     }
   }
 
-  return { down, move, up };
+  function up(id: number, x: number, y: number, t: number): GestureEvent[] {
+    return release(id, x, y, t, false);
+  }
+
+  /** Pointer lost without `up` (pointercancel etc.). Never emits a tap. */
+  function cancel(id?: number): GestureEvent[] {
+    if (id !== undefined) return release(id, 0, 0, 0, true);
+    const open = phase === 'stroke';
+    pointers.clear();
+    phase = 'idle';
+    return open ? [{ type: 'stroke-end' }] : [];
+  }
+
+  return { down, move, up, cancel };
 }
