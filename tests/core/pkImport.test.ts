@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { encode } from '@msgpack/msgpack';
 import { readPkProgress, alignPk, pkToProgress, type PkProgress } from '../../src/core/pkImport';
-import { Progress } from '../../src/core/progress';
+import { applyMarks, canUndo, createProgress, replaceProgress } from '../../src/core/progress';
 import type { Chart } from '../../src/core/types';
 import { bytes } from '../helpers/loadPdf';
 import { parsedWhatDwells, parsedDragon } from '../helpers/parsed';
@@ -41,11 +41,13 @@ describe('pk import', () => {
       }
     }
     expect(stamped).toBeLessThanOrEqual(8980);
-    const p = new Progress(386 * 500);
-    p.apply([0], true, 1);
-    p.replaceAll(out.stitched, out.markedAt);
-    expect(p.countStitched()).toBe(8980);
-    expect(p.canUndo()).toBe(false);
+    const p = replaceProgress(
+      applyMarks(createProgress(386 * 500), [0], true, 1),
+      out.stitched,
+      out.markedAt,
+    );
+    expect(p.count).toBe(8980);
+    expect(canUndo(p)).toBe(false);
   });
 
   it('rejects the example against Dragon', async () => {

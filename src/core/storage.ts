@@ -1,6 +1,6 @@
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Chart } from './types';
-import { Progress } from './progress';
+import { createProgress, type Progress } from './progress';
 
 export interface StoredChart {
   id: string;
@@ -66,8 +66,8 @@ export async function deleteChart(id: string): Promise<void> {
 
 export async function loadProgress(id: string, size: number): Promise<Progress> {
   const s = await (await db()).get('progress', id);
-  if (!s || s.stitched.length !== size || s.markedAt.length !== size) return new Progress(size);
-  return new Progress(size, s.stitched, s.markedAt);
+  if (!s || s.stitched.length !== size || s.markedAt.length !== size) return createProgress(size);
+  return createProgress(size, s.stitched, s.markedAt);
 }
 
 export async function saveProgress(id: string, p: Progress): Promise<void> {

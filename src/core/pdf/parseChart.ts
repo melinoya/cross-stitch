@@ -117,7 +117,16 @@ function describeError(e: unknown): string {
   return `непредвиденная ошибка (${detail})`;
 }
 
-class PageError extends Error {}
+/** Error whose message is already user-facing (no describeError wrapping). */
+type PageError = Error & { readonly userFacing: true };
+
+function pageError(message: string): PageError {
+  return Object.assign(new Error(message), { userFacing: true as const });
+}
+
+function isPageError(e: unknown): e is PageError {
+  return e instanceof Error && (e as Partial<PageError>).userFacing === true;
+}
 
 /**
  * Parses a MacStitch / WinStitch chart PDF. Never throws: any failure becomes
@@ -158,7 +167,7 @@ export async function parseChartPdf(
         try {
           sheet = readSheet(glyphs);
         } catch {
-          throw new PageError(`на странице ${n} два символа попали в одну клетку`);
+          throw pageError(`на странице ${n} два символа попали в одну клетку`);
         }
         if (sheet) {
           if (sheets.length === 0) title = readTitle(glyphs);
@@ -186,7 +195,7 @@ export async function parseChartPdf(
     }
     return assembleChart({ sheets, key, title, declaredSize });
   } catch (e) {
-    const reason = e instanceof PageError ? e.message : describeError(e);
+    const reason = isPageError(e) ? e.message : describeError(e);
     return { kind: 'error', message: FAILED + reason };
   } finally {
     await task.destroy();

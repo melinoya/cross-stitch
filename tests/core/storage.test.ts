@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Progress } from '../../src/core/progress';
+import { applyMarks, createProgress } from '../../src/core/progress';
 import {
   _resetDbForTests, deleteChart, findChartByHash, listCharts, loadProgress,
   saveChart, saveProgress, sha256, type StoredChart,
@@ -19,17 +19,16 @@ describe('storage', () => {
     await saveChart(stored, new Blob(['pdf']));
     expect(await findChartByHash('abc')).toMatchObject({ id: 'c1' });
     expect(await findChartByHash('zzz')).toBeUndefined();
-    const p = new Progress(10);
-    p.apply([1, 2], true, 5);
+    const p = applyMarks(createProgress(10), [1, 2], true, 5);
     await saveProgress('c1', p);
     const q = await loadProgress('c1', 10);
-    expect(q.countStitched()).toBe(2);
+    expect(q.count).toBe(2);
     expect(q.markedAt[1]).toBe(5);
-    expect((await loadProgress('c1', 11)).countStitched()).toBe(0);
-    expect((await loadProgress('nope', 3)).countStitched()).toBe(0);
+    expect((await loadProgress('c1', 11)).count).toBe(0);
+    expect((await loadProgress('nope', 3)).count).toBe(0);
     await deleteChart('c1');
     expect(await listCharts()).toEqual([]);
-    expect((await loadProgress('c1', 10)).countStitched()).toBe(0);
+    expect((await loadProgress('c1', 10)).count).toBe(0);
   });
 
   it('sha256 gives lowercase hex', async () => {

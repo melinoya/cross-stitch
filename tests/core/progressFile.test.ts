@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { exportProgress, importProgress, progressFileName } from '../../src/core/progressFile';
-import { Progress } from '../../src/core/progress';
+import { createProgress } from '../../src/core/progress';
 import type { Chart } from '../../src/core/types';
 
 function stub(width: number, height: number, title = 'Схема'): Chart {
@@ -13,12 +13,14 @@ describe('progress file', () => {
   it('round-trips a 386x500 chart', async () => {
     const chart = stub(386, 500);
     const size = 386 * 500;
-    const p = new Progress(size);
+    const stitched = new Uint8Array(size);
+    const markedAt = new Uint32Array(size);
     for (const i of [0, 1, 7, 8, 9, 385, 100000, size - 1]) {
-      p.stitched[i] = 1;
-      p.markedAt[i] = 1_700_000_000 + i;
+      stitched[i] = 1;
+      markedAt[i] = 1_700_000_000 + i;
     }
-    p.markedAt[3] = 0;
+    markedAt[3] = 0;
+    const p = createProgress(size, stitched, markedAt);
     const blob = exportProgress(chart, p);
     expect(blob.type).toBe('application/json');
     const r = await importProgress(blob, chart);
@@ -29,10 +31,12 @@ describe('progress file', () => {
 
   it('writes the documented format', async () => {
     const chart = stub(3, 3, 'T');
-    const p = new Progress(9);
-    p.stitched[0] = 1;
-    p.stitched[8] = 1;
-    p.markedAt[0] = 1;
+    const stitched = new Uint8Array(9);
+    stitched[0] = 1;
+    stitched[8] = 1;
+    const markedAt = new Uint32Array(9);
+    markedAt[0] = 1;
+    const p = createProgress(9, stitched, markedAt);
     const j = JSON.parse(await text(exportProgress(chart, p)));
     expect(j.app).toBe('krestik-progress');
     expect(j.version).toBe(1);
@@ -42,14 +46,14 @@ describe('progress file', () => {
   });
 
   it('rejects another chart size', async () => {
-    const blob = exportProgress(stub(320, 400), new Progress(320 * 400));
+    const blob = exportProgress(stub(320, 400), createProgress(320 * 400));
     expect(await importProgress(blob, stub(386, 500))).toEqual({
       error: 'Файл прогресса от другой схемы (320×400), а эта 386×500',
     });
   });
 
   it('accepts a renamed chart of the same size', async () => {
-    const blob = exportProgress(stub(4, 4, 'Старое'), new Progress(16));
+    const blob = exportProgress(stub(4, 4, 'Старое'), createProgress(16));
     expect('error' in (await importProgress(blob, stub(4, 4, 'Новое')))).toBe(false);
   });
 
@@ -59,7 +63,7 @@ describe('progress file', () => {
     expect(await importProgress(blobOf('not json {'), chart)).toEqual(e);
     expect(await importProgress(blobOf('null'), chart)).toEqual(e);
     expect(await importProgress(blobOf('{"app":"other"}'), chart)).toEqual(e);
-    const good = JSON.parse(await text(exportProgress(chart, new Progress(16))));
+    const good = JSON.parse(await text(exportProgress(chart, createProgress(16))));
     expect(await importProgress(blobOf(JSON.stringify({ ...good, stitched: 'AAAAAAAA' })), chart)).toEqual(e);
     expect(await importProgress(blobOf(JSON.stringify({ ...good, markedAt: '!!!' })), chart)).toEqual(e);
     expect(await importProgress(blobOf(JSON.stringify({ ...good, markedAt: undefined })), chart)).toEqual(e);
@@ -68,7 +72,7 @@ describe('progress file', () => {
 
   it('rejects a newer version', async () => {
     const chart = stub(4, 4);
-    const good = JSON.parse(await text(exportProgress(chart, new Progress(16))));
+    const good = JSON.parse(await text(exportProgress(chart, createProgress(16))));
     expect(await importProgress(blobOf(JSON.stringify({ ...good, version: 2 })), chart)).toEqual({
       error: 'Файл прогресса от более новой версии приложения',
     });
