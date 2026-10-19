@@ -15,12 +15,17 @@ export class Progress {
   constructor(size: number, stitched?: Uint8Array, markedAt?: Uint32Array) {
     this.stitched = stitched ?? new Uint8Array(size);
     this.markedAt = markedAt ?? new Uint32Array(size);
-    this.recount();
+    this.normalise();
   }
 
-  private recount(): void {
+  /** Force stitched to 0/1 so counter, isStitched and deltas agree. */
+  private normalise(): void {
     let n = 0;
-    for (let i = 0; i < this.stitched.length; i++) if (this.stitched[i]) n++;
+    for (let i = 0; i < this.stitched.length; i++) {
+      const v = this.stitched[i] ? 1 : 0;
+      this.stitched[i] = v;
+      n += v;
+    }
     this.count = n;
   }
 
@@ -48,10 +53,15 @@ export class Progress {
   }
 
   replaceAll(stitched: Uint8Array, markedAt: Uint32Array): void {
+    if (stitched.length !== this.stitched.length || markedAt.length !== this.markedAt.length) {
+      throw new Error(
+        `replaceAll: expected ${this.stitched.length} cells, got ${stitched.length}/${markedAt.length}`,
+      );
+    }
     this.stitched.set(stitched);
     this.markedAt.set(markedAt);
     this.undoStack = [];
-    this.recount();
+    this.normalise();
   }
 
   undo(): number[] | null {

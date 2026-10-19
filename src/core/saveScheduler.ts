@@ -1,6 +1,9 @@
+const RETRY_MS = 2000;
+
 export function createSaveScheduler(
   save: () => Promise<void>,
   delayMs = 400,
+  onError?: (e: unknown) => void,
 ): { touch(): void; flush(): Promise<void> } {
   let dirty = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -33,14 +36,21 @@ export function createSaveScheduler(
     }
   };
 
+  const arm = (ms: number): void => {
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      flush().catch((e) => {
+        onError?.(e);
+        if (dirty && timer === null) arm(RETRY_MS);
+      });
+    }, ms);
+  };
+
   return {
     touch() {
       dirty = true;
-      if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = null;
-        flush().catch(() => {});
-      }, delayMs);
+      arm(delayMs);
     },
     flush,
   };

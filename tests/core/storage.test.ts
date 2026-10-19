@@ -75,4 +75,30 @@ describe('saveScheduler', () => {
     await s.flush();
     expect(save).toHaveBeenCalledTimes(2);
   });
+
+  it('debounces touches', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    const s = createSaveScheduler(save);
+    s.touch();
+    vi.advanceTimersByTime(300);
+    s.touch();
+    vi.advanceTimersByTime(399);
+    expect(save).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a failed timer save and retries', async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(undefined);
+    const onError = vi.fn();
+    const s = createSaveScheduler(save, 400, onError);
+    s.touch();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(save).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(save).toHaveBeenCalledTimes(2);
+  });
 });

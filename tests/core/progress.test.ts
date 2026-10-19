@@ -47,4 +47,33 @@ describe('Progress', () => {
     expect(m.get(1)).toEqual({ done: 1, total: 2 });
     expect(m.get(2)).toEqual({ done: 1, total: 1 });
   });
+
+  it('handles duplicate indexes in one apply and undo', () => {
+    const p = new Progress(4);
+    p.apply([1, 1], true, 7);
+    expect(p.countStitched()).toBe(1);
+    p.undo();
+    expect(p.countStitched()).toBe(0);
+    expect(p.isStitched(1)).toBe(false);
+    expect(p.markedAt[1]).toBe(0);
+  });
+
+  it('apply on an already stitched cell then undo keeps prior state', () => {
+    const p = new Progress(4);
+    p.apply([0], true, 10);
+    p.apply([0], true, 20);
+    expect(p.countStitched()).toBe(1);
+    p.undo();
+    expect(p.countStitched()).toBe(1);
+    expect(p.markedAt[0]).toBe(10);
+  });
+
+  it('normalises stitched values and validates replaceAll length', () => {
+    const p = new Progress(3, new Uint8Array([2, 0, 255]));
+    expect(p.countStitched()).toBe(2);
+    expect(p.isStitched(0)).toBe(true);
+    p.apply([0], false, 1);
+    expect(p.countStitched()).toBe(1);
+    expect(() => p.replaceAll(new Uint8Array(2), new Uint32Array(2))).toThrow(/expected 3/);
+  });
 });
