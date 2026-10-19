@@ -18,11 +18,16 @@ describe('dmc', () => {
     expect(dmcColor('1')).toBe(dmcColor('01'));
     expect(dmcColor('001')).toBe(dmcColor('01'));
     expect(dmcColor('0310')).toBe('#000000');
+    expect(dmcColor('0')).toBeNull();
+    expect(dmcColor('00')).toBeNull();
   });
   it('returns full names', () => {
     expect(dmcName('01')).toBe('White Tin');
     expect(dmcName('310')).toBe('Black');
     expect(dmcName('nope')).toBeNull();
+    expect(dmcName('BLANC')).toBe('White');
+    expect(dmcName('WHITE')).toBe('White');
+    expect(dmcName('B5200')).toBe('Snow White');
   });
   it('knows every code of both fixture keys', async () => {
     const wdKey = (await parsedWhatDwells()).chart.key;

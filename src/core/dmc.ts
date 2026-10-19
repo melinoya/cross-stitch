@@ -512,10 +512,10 @@ function threads(): Map<string, Thread> {
       const [code, name, hex] = row.split('|');
       table.set(code.toUpperCase(), { name, color: `#${hex}` });
     }
-    // BLANC and WHITE are the same thread; the key shows pure white for it.
-    const white = table.get('B5200')!;
-    table.set('BLANC', white);
-    table.set('WHITE', white);
+    // Deliberate override: the source has Blanc as #FCFBF8, we show pure white (plan test requires it).
+    const blanc = table.get('BLANC')!;
+    blanc.color = '#FFFFFF';
+    table.set('WHITE', blanc);
   }
   return table;
 }

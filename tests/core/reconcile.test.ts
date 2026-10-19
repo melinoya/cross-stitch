@@ -26,6 +26,7 @@ describe('reconcile', () => {
   it('finds duplicate symbols', () => {
     const issues = reconcile(tinyWithDuplicate());
     expect(issues.map((i) => i.kind)).toContain('duplicate-symbol');
+    expect(issues.map((i) => i.kind)).not.toContain('count-mismatch');
     const d = issues.find((i) => i.kind === 'duplicate-symbol');
     expect(d && d.kind === 'duplicate-symbol' && d.entries.map((e) => e.code)).toEqual(['310', '321']);
   });
@@ -48,9 +49,8 @@ describe('reconcile', () => {
   it('What Dwells is consistent', async () => {
     expect(reconcile((await parsedWhatDwells()).chart)).toEqual([]);
   });
-  it('Dragon reconciliation result', async () => {
+  it('Dragon is consistent', async () => {
     const issues = reconcile((await parsedDragon()).chart);
-    console.log('DRAGON', JSON.stringify(issues));
     expect(issues).toEqual([]);
   });
 });
