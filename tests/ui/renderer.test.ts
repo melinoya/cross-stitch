@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+import { applyMarks, createProgress } from '../../src/core/progress';
+import type { Chart } from '../../src/core/types';
+import {
+  DEFAULT_THEME,
+  buildHighlightLayers,
+  buildOverview,
+  levelOfDetail,
+  parseColor,
+  rulerLabelStep,
+  symbolColors,
+  symbolLabel,
+  updateOverview,
+} from '../../src/ui/chart/renderer';
+import { cellLine, fitViewport } from '../../src/ui/chart/viewport';
+
+function tiny(width: number, height: number, cells: number[], symbols = ['', 'courier:A', 'ursa:B']): Chart {
+  return { title: 't', width, height, symbols, cells: Uint16Array.from(cells), key: [] };
+}
+
+const px = (img: { data: Uint8ClampedArray }, i: number) => [...img.data.slice(i * 4, i * 4 + 4)];
+const paper = () => {
+  const c = parseColor(DEFAULT_THEME.paper)!;
+  return [c[0], c[1], c[2], 255];
+};
+
+describe('levelOfDetail', () => {
+  it('switches at 4 and 10 px per cell', () => {
+    expect(levelOfDetail(3)).toBe('overview');
+    expect(levelOfDetail(6)).toBe('cells');
+    expect(levelOfDetail(12)).toBe('symbols');
+    expect(levelOfDetail(4)).toBe('cells');
+    expect(levelOfDetail(10)).toBe('symbols');
+  });
+});
+
+describe('buildOverview', () => {
+  it('paints stitched cells with the thread colour and the rest with the paper colour', () => {
+    const chart = tiny(2, 1, [1, 1]);
+    const p = applyMarks(createProgress(2), [0], true, 1);
+    const img = buildOverview(chart, ['', '#ff0000', '#00ff00'], p);
+    expect(img.width).toBe(2);
+    expect(img.height).toBe(1);
+    expect(px(img, 0)).toEqual([255, 0, 0, 255]);
+    expect(px(img, 1)).toEqual(paper());
+  });
+
+  it('updateOverview repaints only the given cells', () => {
+    const chart = tiny(3, 1, [1, 2, 1]);
+    const colors = ['', '#ff0000', '#00ff00'];
+    const before = createProgress(3);
+    const img = buildOverview(chart, colors, before);
+    const after = applyMarks(before, [0, 1, 2], true, 1);
+    updateOverview(img, chart, colors, after, [1]);
+    expect(px(img, 0)).toEqual(paper()); // not listed, untouched
+    expect(px(img, 1)).toEqual([0, 255, 0, 255]);
+    updateOverview(img, chart, colors, createProgress(3), [1]);
+    expect(px(img, 1)).toEqual(paper());
+  });
+
+  it('falls back to paper for an unparsable colour', () => {
+    const chart = tiny(1, 1, [1]);
+    const img = buildOverview(chart, ['', ''], applyMarks(createProgress(1), [0], true, 1));
+    expect(px(img, 0)).toEqual(paper());
+  });
+});
+
+describe('buildHighlightLayers', () => {
+  it('marks unstitched cells of the symbol and dims the others', () => {
+    const chart = tiny(3, 1, [1, 2, 1]);
+    const p = applyMarks(createProgress(3), [2], true, 1);
+    const { under, dim } = buildHighlightLayers(chart, p, 1, DEFAULT_THEME);
+    const h = parseColor(DEFAULT_THEME.highlight)!;
+    const d = parseColor(DEFAULT_THEME.dim)!;
+    expect(px(under, 0)).toEqual([h[0], h[1], h[2], 255]);
+    expect(px(under, 1)[3]).toBe(0);
+    expect(px(under, 2)[3]).toBe(0); // stitched: thread colour shows through
+    expect(px(dim, 0)[3]).toBe(0);
+    expect(px(dim, 1)).toEqual([d[0], d[1], d[2], d[3]]);
+    expect(px(dim, 2)[3]).toBe(0);
+  });
+});
+
+describe('parseColor', () => {
+  it('reads #rgb, #rrggbb and #rrggbbaa', () => {
+    expect(parseColor('#f00')).toEqual([255, 0, 0, 255]);
+    expect(parseColor(' #00FF00 ')).toEqual([0, 255, 0, 255]);
+    expect(parseColor('#0000ff80')).toEqual([0, 0, 255, 128]);
+    expect(parseColor('')).toBeNull();
+  });
+});
+
+describe('symbolColors and symbolLabel', () => {
+  it('maps key entries through the DMC table with a grey fallback', () => {
+    const chart: Chart = {
+      ...tiny(1, 1, [1], ['', 'courier:A', 'ursa:B', 'ursa:C']),
+      key: [
+        { symbol: 'courier:A', brand: 'DMC', code: '310', name: 'Black' },
+        { symbol: 'ursa:B', brand: 'DMC', code: 'nope', name: '?' },
+      ],
+    };
+    expect(symbolColors(chart)).toEqual(['', '#000000', '#808080', '#808080']);
+  });
+
+  it('labels unicode symbols by their glyph and cid symbols by number', () => {
+    expect(symbolLabel('courier:K')).toEqual({ font: 'courier', text: 'K' });
+    expect(symbolLabel("ursa:'")).toEqual({ font: 'ursa', text: "'" });
+    expect(symbolLabel('ursa:cid15')).toEqual({ font: 'cid', text: '15' });
+    expect(symbolLabel('')).toEqual({ font: 'courier', text: '' });
+  });
+});
+
+describe('rulerLabelStep', () => {
+  it('keeps labels apart at small scales', () => {
+    expect(rulerLabelStep(10, 24)).toBe(10);
+    expect(rulerLabelStep(2, 24)).toBe(20);
+    expect(rulerLabelStep(1, 24)).toBe(50);
+  });
+});
+
+describe('fitViewport', () => {
+  it('fits and centres the whole chart', () => {
+    expect(fitViewport(400, 1000, 200, 100)).toEqual({ scale: 2, x: 0, y: 400 });
+    expect(fitViewport(1000, 400, 100, 200)).toEqual({ scale: 2, x: 400, y: 0 });
+  });
+
+  it('respects the minimum scale', () => {
+    const v = fitViewport(360, 640, 386, 500);
+    expect(v.scale).toBe(1);
+    expect(v.x).toBe(-13);
+  });
+
+  it('survives an empty view', () => {
+    expect(fitViewport(0, 0, 386, 500).scale).toBe(1);
+  });
+});
+
+describe('cellLine', () => {
+  it('steps through 8-connected cells from a (exclusive) to b (inclusive)', () => {
+    const a = { col: 0, row: 0 };
+    const b = { col: 7, row: -3 };
+    const line = cellLine(a, b);
+    expect(line).toHaveLength(7);
+    expect(line[line.length - 1]).toEqual(b);
+    let prev = a;
+    for (const c of line) {
+      expect(Math.max(Math.abs(c.col - prev.col), Math.abs(c.row - prev.row))).toBe(1);
+      prev = c;
+    }
+    expect(cellLine({ col: 2, row: 2 }, { col: 2, row: 2 })).toEqual([]);
+    expect(cellLine({ col: 2, row: 2 }, { col: 2, row: 0 })).toEqual([
+      { col: 2, row: 1 },
+      { col: 2, row: 0 },
+    ]);
+  });
+});

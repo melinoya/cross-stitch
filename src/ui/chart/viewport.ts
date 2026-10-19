@@ -64,3 +64,30 @@ export function clampPan(v: Viewport, viewW: number, viewH: number, w: number, h
   const y = clampAxis(v.y, viewH, h * v.scale);
   return x === v.x && y === v.y ? v : { scale: v.scale, x, y };
 }
+
+/** Whole chart (w, h in cells) centred in the view, at least MIN_SCALE px per cell. */
+export function fitViewport(viewW: number, viewH: number, w: number, h: number): Viewport {
+  const fit = Math.min(viewW / w, viewH / h);
+  const scale = clampScale(Number.isFinite(fit) ? fit : MIN_SCALE);
+  return { scale, x: (viewW - w * scale) / 2, y: (viewH - h * scale) / 2 };
+}
+
+export interface Cell {
+  col: number;
+  row: number;
+}
+
+/**
+ * 8-connected cells from `a` (excluded) to `b` (included), so a fast finger
+ * that jumps several cells between two pointer events still visits them all.
+ */
+export function cellLine(a: Cell, b: Cell): Cell[] {
+  const dx = b.col - a.col;
+  const dy = b.row - a.row;
+  const n = Math.max(Math.abs(dx), Math.abs(dy));
+  const out: Cell[] = [];
+  for (let k = 1; k <= n; k++) {
+    out.push({ col: a.col + Math.round((dx * k) / n), row: a.row + Math.round((dy * k) / n) });
+  }
+  return out;
+}
