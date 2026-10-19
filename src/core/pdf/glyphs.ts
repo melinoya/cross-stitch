@@ -12,6 +12,7 @@ export interface PageGlyph {
   x: number; // glyph centre, page viewport coordinates (scale 1, y down)
   y: number;
   size: number; // effective font size in page units
+  width: number; // advance width in page units (joins text glyphs into words)
 }
 
 /**
@@ -198,6 +199,7 @@ export async function extractGlyphs(page: PDFPageProxy): Promise<PageGlyph[]> {
         // text space -> viewport
         const m = mul(mul(textMatrix, gs.ctm), viewport);
         const size = Math.abs(fontSize) * Math.hypot(m[2], m[3]);
+        const xScale = Math.hypot(m[0], m[1]) * hScale;
         const symbol = font.family !== null;
         const cy = y + gs.rise + (symbol ? SYMBOL_CENTER_Y : TEXT_CENTER_Y) * fontSize;
         let run = 0; // advance within this showText, before horizontal scaling
@@ -219,6 +221,7 @@ export async function extractGlyphs(page: PDFPageProxy): Promise<PageGlyph[]> {
               x: m[0] * cx + m[2] * cy + m[4],
               y: m[1] * cx + m[3] * cy + m[5],
               size,
+              width: advance * xScale,
             });
           }
           run += advance + gs.charSpacing + (isSpace ? gs.wordSpacing : 0);

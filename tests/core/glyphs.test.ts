@@ -36,6 +36,15 @@ describe('extractGlyphs', () => {
     expect(sym.some((x) => x.family === 'courier')).toBe(true);
   });
 
+  it('gives advance widths in page units (Courier 600, Arial digits 556 per 1000 em)', async () => {
+    const g = await glyphsOf('what-dwells.pdf', 51);
+    const courier = g.filter((x) => x.family === 'courier');
+    expect(courier.every((x) => Math.abs(x.width - 0.6 * x.size) < 0.01)).toBe(true);
+    const digits = g.filter((x) => x.family === null && /^\d$/.test(x.unicode));
+    expect(digits.length).toBeGreaterThan(0);
+    expect(digits.every((x) => Math.abs(x.width - 0.556 * x.size) < 0.02)).toBe(true);
+  });
+
   it('returns non-symbol glyphs (ruler digits) with family null, no spaces, with charCode', async () => {
     const g = await glyphsOf('what-dwells.pdf', 51);
     expect(g.some((x) => x.family === null && /\d/.test(x.unicode))).toBe(true);
