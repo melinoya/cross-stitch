@@ -82,3 +82,14 @@ export function formatPercent(done: number, total: number): string {
 export function formatCount(n: number): string {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
+
+/** Overall «вышито / всего» from countBySymbol: empty cells are not counted, even when stitched. */
+export function stitchTotals(counts: ReadonlyMap<number, { done: number; total: number }>): { done: number; total: number } {
+  let done = 0;
+  let total = 0;
+  for (const c of counts.values()) {
+    done += c.done;
+    total += c.total;
+  }
+  return { done, total };
+}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyMarks, countBySymbol, createProgress } from '../../src/core/progress';
 import { reconcile } from '../../src/core/reconcile';
 import type { Chart } from '../../src/core/types';
-import { displayName, filterRows, formatCount, formatPercent, keyRows } from '../../src/ui/chart/keyRows';
+import { displayName, filterRows, formatCount, formatPercent, keyRows, stitchTotals } from '../../src/ui/chart/keyRows';
 import { tinyOk, tinyWithMissingKey } from '../helpers/tinyCharts';
 
 const rowsOf = (chart: Chart, marked: number[] = []) => {
@@ -80,5 +80,15 @@ describe('keyRows', () => {
     expect(filterRows(rows, 'all').map((r) => r.symbol)).toEqual(['ursa:A', 'courier:Q', 'ursa:Z']);
     expect(filterRows(rows, 'on-chart').map((r) => r.symbol)).toEqual(['ursa:A', 'ursa:Z']);
     expect(filterRows(rows, 'disputed').map((r) => r.symbol)).toEqual(['courier:Q', 'ursa:Z']);
+  });
+});
+
+describe('stitchTotals', () => {
+  it('sums done and total over non-empty cells only', () => {
+    // cells: 1, 0 (empty), 2, 1
+    const cells = new Uint16Array([1, 0, 2, 1]);
+    const p = applyMarks(createProgress(4), [0, 1, 2], true, 100);
+    expect(stitchTotals(countBySymbol(p, cells))).toEqual({ done: 2, total: 3 });
+    expect(stitchTotals(new Map())).toEqual({ done: 0, total: 0 });
   });
 });

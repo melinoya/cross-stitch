@@ -10,7 +10,7 @@ import { deleteChart, getChart, loadProgress, type StoredChart } from '../../cor
 import { BottomPanel } from '../chart/BottomPanel';
 import { ChartCanvas, type StrokePhase } from '../chart/ChartCanvas';
 import { KeyTable } from '../chart/KeyTable';
-import { type KeyFilter, formatCount, formatPercent, keyRows } from '../chart/keyRows';
+import { type KeyFilter, formatCount, formatPercent, keyRows, stitchTotals } from '../chart/keyRows';
 import { type RenderState, symbolColors } from '../chart/renderer';
 import type { Cell, Viewport } from '../chart/viewport';
 import { useChartSession } from '../useChartSession';
@@ -25,6 +25,8 @@ export interface ChartScreenProps {
   onEditKey(): void;
   /** The chart was deleted (go back to the list). */
   onDeleted(): void;
+  /** «‹» in the header: back to the chart list (standalone iOS has no browser back). */
+  onBack(): void;
 }
 
 type Loaded = { stored: StoredChart; progress: Progress } | 'missing' | 'failed' | null;
@@ -51,9 +53,20 @@ export function ChartScreen(props: ChartScreenProps) {
   }, [chartId]);
 
   if (loaded === null) return <p className="screen-msg">Загрузка…</p>;
-  if (loaded === 'missing') return <p className="screen-msg">Схема не найдена. Возможно, она удалена.</p>;
-  if (loaded === 'failed') return <p className="screen-msg">Не удалось открыть схему.</p>;
+  if (loaded === 'missing') return <BackMessage text="Схема не найдена. Возможно, она удалена." onBack={props.onBack} />;
+  if (loaded === 'failed') return <BackMessage text="Не удалось открыть схему." onBack={props.onBack} />;
   return <ChartView key={chartId} {...props} stored={loaded.stored} initialProgress={loaded.progress} />;
+}
+
+function BackMessage({ text, onBack }: { text: string; onBack(): void }) {
+  return (
+    <div className="screen-msg">
+      <p>{text}</p>
+      <button type="button" className="btn" onClick={onBack}>
+        К списку схем
+      </button>
+    </div>
+  );
 }
 
 type Notice = { kind: 'info' | 'error'; text: string };
@@ -84,6 +97,7 @@ function ChartView({
   onTabChange,
   onEditKey,
   onDeleted,
+  onBack,
   stored,
   initialProgress,
 }: ChartScreenProps & { stored: StoredChart; initialProgress: Progress }) {
@@ -96,15 +110,7 @@ function ChartView({
   const counts = useMemo(() => countBySymbol(progress, chart.cells), [progress, chart]);
   const rows = useMemo(() => keyRows(chart, counts, issues), [chart, counts, issues]);
   // Both from countBySymbol, so stitched empty cells (possible after an import) are not counted.
-  const { done, total } = useMemo(() => {
-    let d = 0;
-    let n = 0;
-    for (const c of counts.values()) {
-      d += c.done;
-      n += c.total;
-    }
-    return { done: d, total: n };
-  }, [counts]);
+  const { done, total } = useMemo(() => stitchTotals(counts), [counts]);
 
   const [viewport, setViewport] = useState<Viewport>({ scale: 1, x: 0, y: 0 });
   const [filter, setFilter] = useState<KeyFilter>('all');
@@ -224,6 +230,9 @@ function ChartView({
   return (
     <div className="cs">
       <header className="cs__head">
+        <button type="button" className="btn btn--icon cs__back" aria-label="К списку схем" onClick={onBack}>
+          ‹
+        </button>
         <div className="cs__titles">
           <h1 className="cs__title">{chart.title}</h1>
           <p className="cs__progress">
