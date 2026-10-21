@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyMarks, createProgress } from '../../src/core/progress';
 import {
-  _resetDbForTests, deleteChart, findChartByHash, listCharts, loadProgress,
+  _resetDbForTests, deleteChart, findChartByHash, getChart, listCharts, loadProgress,
   saveChart, saveProgress, sha256, type StoredChart,
 } from '../../src/core/storage';
 import { createSaveScheduler } from '../../src/core/saveScheduler';
@@ -19,6 +19,8 @@ describe('storage', () => {
     await saveChart(stored, new Blob(['pdf']));
     expect(await findChartByHash('abc')).toMatchObject({ id: 'c1' });
     expect(await findChartByHash('zzz')).toBeUndefined();
+    expect(await getChart('c1')).toMatchObject({ id: 'c1', chart: { title: 't' } });
+    expect(await getChart('nope')).toBeUndefined();
     const p = applyMarks(createProgress(10), [1, 2], true, 5);
     await saveProgress('c1', p);
     const q = await loadProgress('c1', 10);

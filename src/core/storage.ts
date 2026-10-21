@@ -50,6 +50,10 @@ export async function findChartByHash(hash: string): Promise<StoredChart | undef
   return (await db()).getFromIndex('charts', 'pdfHash', hash);
 }
 
+export async function getChart(id: string): Promise<StoredChart | undefined> {
+  return (await db()).get('charts', id);
+}
+
 export async function listCharts(): Promise<StoredChart[]> {
   return (await db()).getAll('charts');
 }

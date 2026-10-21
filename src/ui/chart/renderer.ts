@@ -459,10 +459,10 @@ export function createRenderCache(): RenderCache {
 
 // ---------------------------------------------------------------- drawing
 
-const MONO = 'ui-monospace, Menlo, Consolas, "Courier New", monospace';
+export const MONO = 'ui-monospace, Menlo, Consolas, "Courier New", monospace';
 // Ursa glyphs have no system font; a bold serif keeps 'K' (ursa) apart from 'K' (courier).
-const SERIF = 'Georgia, "Times New Roman", serif';
-const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+export const SERIF = 'Georgia, "Times New Roman", serif';
+export const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 /**
  * Draws the visible part of the chart. Works in device pixels: the canvas is

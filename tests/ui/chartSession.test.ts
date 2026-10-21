@@ -3,6 +3,8 @@ import { canUndo, createProgress } from '../../src/core/progress';
 import type { Chart } from '../../src/core/types';
 import {
   clearSelection,
+  focusSymbol,
+  replaceMarks,
   initialSession,
   setMode,
   strokeEnd,
@@ -128,5 +130,65 @@ describe('chart session', () => {
   it('undo with nothing to undo returns the same state', () => {
     const s = fresh(chart3());
     expect(undo(s)).toBe(s);
+  });
+});
+
+describe('stroke direction', () => {
+  it('is set by the first highlight-symbol cell, even if the stroke starts on another colour', () => {
+    const chart = chart3([2, 1, 1, 2, 1]); // B A A B A
+    let s = setMode(tap(fresh(chart), chart, 1, 0, 1), 'mark');
+    s = tap(s, chart, 2, 0, 2); // stitch A at 2
+    s = strokeStart(s, chart, 0, 0); // starts on B
+    expect(s.stroke).toEqual({ value: null, cells: [] });
+    s = strokeMove(s, chart, 1, 0); // first A, unstitched -> mark
+    s = strokeMove(s, chart, 2, 0); // stitched A, skipped
+    s = strokeMove(s, chart, 3, 0);
+    s = strokeMove(s, chart, 4, 0);
+    expect(s.stroke).toEqual({ value: true, cells: [1, 4] });
+    s = strokeEnd(s, 3);
+    expect(st(s)).toEqual([0, 1, 1, 0, 1]);
+  });
+
+  it('unmarks when the first highlight cell reached is stitched', () => {
+    const chart = chart3([2, 1, 1, 2, 1]);
+    let s = setMode(tap(fresh(chart), chart, 1, 0, 1), 'mark');
+    s = tap(s, chart, 2, 0, 2);
+    s = tap(s, chart, 4, 0, 3);
+    s = strokeStart(s, chart, 3, 0); // B
+    s = strokeMove(s, chart, 2, 0); // stitched A -> unmark
+    s = strokeMove(s, chart, 1, 0); // unstitched A, skipped
+    s = strokeEnd(s, 4);
+    expect(st(s)).toEqual([0, 0, 0, 0, 1]);
+  });
+
+  it('a stroke that never reaches the highlight leaves no action', () => {
+    const chart = chart3([2, 1, 2]);
+    let s = setMode(tap(fresh(chart), chart, 1, 0, 1), 'mark');
+    const before = s.progress;
+    s = strokeEnd(strokeMove(strokeStart(s, chart, 0, 0), chart, 0, 0), 2);
+    expect(s.stroke).toBeNull();
+    expect(s.progress).toBe(before);
+  });
+});
+
+describe('focusSymbol and replaceMarks', () => {
+  it('focusSymbol highlights a symbol in view mode without a selected cell', () => {
+    const chart = chart3();
+    let s = setMode(tap(fresh(chart), chart, 0, 0, 1), 'mark');
+    s = strokeStart(s, chart, 0, 0);
+    s = focusSymbol(s, 2);
+    expect(s).toMatchObject({ highlight: 2, selected: null, mode: 'view', stroke: null });
+  });
+
+  it('replaceMarks swaps progress, drops undo and any pending stroke', () => {
+    const chart = chart3();
+    let s = setMode(tap(fresh(chart), chart, 0, 0, 1), 'mark');
+    s = tap(s, chart, 0, 0, 2);
+    s = strokeStart(s, chart, 2, 0);
+    s = replaceMarks(s, Uint8Array.from([0, 1, 1]), Uint32Array.from([0, 7, 8]));
+    expect(st(s)).toEqual([0, 1, 1]);
+    expect(s.progress.count).toBe(2);
+    expect(canUndo(s.progress)).toBe(false);
+    expect(s.stroke).toBeNull();
   });
 });
