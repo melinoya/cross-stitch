@@ -69,11 +69,12 @@ export function displayName(entry: KeyEntry): string {
   return full.length > name.length && full.toLowerCase().startsWith(name.toLowerCase()) ? full : name;
 }
 
-/** Percent rounded down to 0.1 with a decimal comma; never 0 for some progress, 100 only when done. */
+/** Percent rounded down to 0.1 with a decimal comma; '<0,1' below a tenth, 100 only when done. */
 export function formatPercent(done: number, total: number): string {
   if (total <= 0 || done <= 0) return '0';
   if (done >= total) return '100';
-  const tenths = Math.max(1, Math.min(999, Math.floor((done * 1000) / total)));
+  const tenths = Math.min(999, Math.floor((done * 1000) / total));
+  if (tenths === 0) return '<0,1';
   return tenths % 10 === 0 ? String(tenths / 10) : `${Math.floor(tenths / 10)},${tenths % 10}`;
 }
 

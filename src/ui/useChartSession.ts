@@ -60,7 +60,9 @@ export interface ChartSessionApi {
   focusSymbol(index: number): void;
   /** Replace all marks (file import) and save right away. */
   replace(stitched: Uint8Array, markedAt: Uint32Array): void;
-  /** Stop saving for good (the chart is being deleted). */
+  /** Save pending changes now; rejects if the save fails. */
+  flush(): Promise<void>;
+  /** Stop saving for good: call only after the chart has been deleted. */
   stopSaving(): void;
   /** The last background save failed; retrying every 2 s. */
   saveFailed: boolean;
@@ -75,37 +77,26 @@ export function useChartSession(chartId: string, chart: Chart, initialProgress: 
   latest.current = state.progress;
   const stopped = useRef(false);
   const flushNext = useRef(false);
+  const scheduler = useRef<ReturnType<typeof createSaveScheduler> | null>(null);
 
-  const scheduler = useMemo(
-    () =>
-      createSaveScheduler(
-        async () => {
-          if (stopped.current) return;
-          await saveProgress(chartId, latest.current);
-          setSaveFailed(false);
-        },
-        400,
-        () => setSaveFailed(true),
-      ),
-    [chartId],
-  );
   const flush = useCallback(() => {
-    scheduler.flush().catch(() => setSaveFailed(true));
-  }, [scheduler]);
+    scheduler.current?.flush().catch(() => setSaveFailed(true));
+  }, []);
 
-  // Save after every progress change (not for the initial snapshot).
-  const saved = useRef(initialProgress);
+  // One scheduler per mount (StrictMode remounts get a fresh one). Hiding the
+  // page and pagehide flush; unmount flushes and then disposes, so a failing
+  // save's retry loop cannot outlive the screen.
   useEffect(() => {
-    if (state.progress === saved.current) return;
-    saved.current = state.progress;
-    scheduler.touch();
-    if (flushNext.current) {
-      flushNext.current = false;
-      flush();
-    }
-  }, [state.progress, scheduler, flush]);
-
-  useEffect(() => {
+    const s = createSaveScheduler(
+      async () => {
+        if (stopped.current) return;
+        await saveProgress(chartId, latest.current);
+        setSaveFailed(false);
+      },
+      400,
+      () => setSaveFailed(true),
+    );
+    scheduler.current = s;
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') flush();
     };
@@ -114,9 +105,24 @@ export function useChartSession(chartId: string, chart: Chart, initialProgress: 
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', flush);
-      flush();
+      if (scheduler.current === s) scheduler.current = null;
+      s.flush()
+        .catch(() => {})
+        .finally(() => s.dispose());
     };
-  }, [flush]);
+  }, [chartId, flush]);
+
+  // Save after every progress change (not for the initial snapshot).
+  const saved = useRef(initialProgress);
+  useEffect(() => {
+    if (state.progress === saved.current) return;
+    saved.current = state.progress;
+    scheduler.current?.touch();
+    if (flushNext.current) {
+      flushNext.current = false;
+      flush();
+    }
+  }, [state.progress, flush]);
 
   return useMemo(
     () => ({
@@ -132,6 +138,9 @@ export function useChartSession(chartId: string, chart: Chart, initialProgress: 
       replace: (stitched, markedAt) => {
         flushNext.current = true;
         dispatch({ type: 'replace', stitched, markedAt });
+      },
+      flush: async () => {
+        await scheduler.current?.flush();
       },
       stopSaving: () => {
         stopped.current = true;

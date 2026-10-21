@@ -16,8 +16,10 @@ describe('formatPercent', () => {
     expect(formatPercent(1, 2)).toBe('50');
     expect(formatPercent(0, 10)).toBe('0');
   });
-  it('never shows 0 for some progress or 100 before the end', () => {
-    expect(formatPercent(1, 193000)).toBe('0,1');
+  it('shows <0,1 below a tenth, never 100 before the end', () => {
+    expect(formatPercent(1, 193000)).toBe('<0,1');
+    expect(formatPercent(26, 193000)).toBe('<0,1');
+    expect(formatPercent(193, 193000)).toBe('0,1');
     expect(formatPercent(192999, 193000)).toBe('99,9');
     expect(formatPercent(193000, 193000)).toBe('100');
   });

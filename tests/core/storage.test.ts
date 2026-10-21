@@ -103,3 +103,31 @@ describe('saveScheduler', () => {
     expect(save).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('saveScheduler dispose', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('cancels a pending timer and makes later touches and flushes no-ops', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    const s = createSaveScheduler(save);
+    s.touch();
+    s.dispose();
+    await vi.advanceTimersByTimeAsync(1000);
+    s.touch();
+    await s.flush();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('stops the retry loop after a failed save', async () => {
+    const save = vi.fn().mockRejectedValue(new Error('boom'));
+    const s = createSaveScheduler(save, 400, () => {});
+    s.touch();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(save).toHaveBeenCalledTimes(1);
+    s.dispose();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+});

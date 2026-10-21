@@ -4,8 +4,9 @@ export function createSaveScheduler(
   save: () => Promise<void>,
   delayMs = 400,
   onError?: (e: unknown) => void,
-): { touch(): void; flush(): Promise<void> } {
+): { touch(): void; flush(): Promise<void>; dispose(): void } {
   let dirty = false;
+  let disposed = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let inflight: Promise<void> | null = null;
 
@@ -30,7 +31,7 @@ export function createSaveScheduler(
       clearTimeout(timer);
       timer = null;
     }
-    while (dirty || inflight) {
+    while ((dirty && !disposed) || inflight) {
       if (inflight) await inflight;
       else await startSave();
     }
@@ -42,16 +43,26 @@ export function createSaveScheduler(
       timer = null;
       flush().catch((e) => {
         onError?.(e);
-        if (dirty && timer === null) arm(RETRY_MS);
+        if (dirty && timer === null && !disposed) arm(RETRY_MS);
       });
     }, ms);
   };
 
   return {
     touch() {
+      if (disposed) return;
       dirty = true;
       arm(delayMs);
     },
     flush,
+    /** Cancel any pending or retry timer; later touches and flushes do nothing. */
+    dispose() {
+      disposed = true;
+      dirty = false;
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    },
   };
 }

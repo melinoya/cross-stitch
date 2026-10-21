@@ -95,10 +95,15 @@ function ChartView({
   const issues = useMemo(() => reconcile(chart), [chart]);
   const counts = useMemo(() => countBySymbol(progress, chart.cells), [progress, chart]);
   const rows = useMemo(() => keyRows(chart, counts, issues), [chart, counts, issues]);
-  const total = useMemo(() => {
+  // Both from countBySymbol, so stitched empty cells (possible after an import) are not counted.
+  const { done, total } = useMemo(() => {
+    let d = 0;
     let n = 0;
-    for (const c of counts.values()) n += c.total;
-    return n;
+    for (const c of counts.values()) {
+      d += c.done;
+      n += c.total;
+    }
+    return { done: d, total: n };
   }, [counts]);
 
   const [viewport, setViewport] = useState<Viewport>({ scale: 1, x: 0, y: 0 });
@@ -174,15 +179,19 @@ function ChartView({
 
   const confirmDelete = async () => {
     setBusy(true);
-    session.stopSaving();
     try {
+      // Nothing may be pending once the record is gone, or a later save would
+      // recreate it. The dialog blocks marking until onDeleted.
+      await session.flush();
       await deleteChart(chartId);
-      onDeleted();
     } catch {
       setBusy(false);
       setDialog(null);
       setNotice({ kind: 'error', text: 'Не удалось удалить схему' });
+      return;
     }
+    session.stopSaving();
+    onDeleted();
   };
 
   const menu: { label: string; run(): void; danger?: boolean }[] = [
@@ -218,7 +227,7 @@ function ChartView({
         <div className="cs__titles">
           <h1 className="cs__title">{chart.title}</h1>
           <p className="cs__progress">
-            вышито {formatCount(progress.count)} из {formatCount(total)} ({formatPercent(progress.count, total)} %)
+            вышито {formatCount(done)} из {formatCount(total)} ({formatPercent(done, total)} %)
           </p>
         </div>
         <button
@@ -334,7 +343,7 @@ function ChartView({
               <>
                 <p>
                   {dialog.source === 'pk' ? 'Найдено' : 'В файле'} {formatCount(dialog.found)} вышитых клеток. Текущие
-                  отметки ({formatCount(progress.count)}) будут заменены.
+                  отметки ({formatCount(done)}) будут заменены.
                 </p>
                 <div className="dialog__actions">
                   <button type="button" className="btn" onClick={() => setDialog(null)}>
