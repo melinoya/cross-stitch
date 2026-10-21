@@ -13,6 +13,7 @@ import {
   symbolFonts,
   symbolLabel,
   updateOverview,
+  withPending,
 } from '../../src/ui/chart/renderer';
 import { cellLine, fitViewport } from '../../src/ui/chart/viewport';
 
@@ -174,5 +175,24 @@ describe('cellLine', () => {
       { col: 2, row: 1 },
       { col: 2, row: 0 },
     ]);
+  });
+});
+
+describe('pending stroke preview', () => {
+  it('withPending shows pending cells as applied without touching the real progress', () => {
+    const p = createProgress(3);
+    const q = withPending(p, { value: true, cells: [0, 2] });
+    expect([...q.stitched]).toEqual([1, 0, 1]);
+    expect(q.count).toBe(2);
+    expect([...p.stitched]).toEqual([0, 0, 0]);
+    const r = withPending(q, { value: false, cells: [0] });
+    expect([...r.stitched]).toEqual([0, 0, 1]);
+    expect(r.count).toBe(1);
+  });
+
+  it('withPending returns the same progress when there is nothing pending', () => {
+    const p = createProgress(3);
+    expect(withPending(p, undefined)).toBe(p);
+    expect(withPending(p, { value: true, cells: [] })).toBe(p);
   });
 });

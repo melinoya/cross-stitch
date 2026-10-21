@@ -17,6 +17,24 @@ export interface RenderState {
   selected: { col: number; row: number } | null;
   /** Symbol index whose cells are highlighted, others are dimmed. */
   highlight: number | null;
+  /** Stroke in progress, drawn as if already applied (the overview shows it too). */
+  pending?: { value: boolean; cells: readonly number[] };
+}
+
+/**
+ * Progress as it will be once `pending` is applied: a copy with those cells set,
+ * or `p` itself when nothing is pending. Undo history and timestamps are shared.
+ */
+export function withPending(p: Progress, pending: RenderState['pending']): Progress {
+  if (!pending || pending.cells.length === 0) return p;
+  const stitched = p.stitched.slice();
+  const v = pending.value ? 1 : 0;
+  let count = p.count;
+  for (const c of pending.cells) {
+    count += v - stitched[c];
+    stitched[c] = v;
+  }
+  return { ...p, stitched, count };
 }
 
 export type Level = 'overview' | 'cells' | 'symbols';
@@ -460,6 +478,7 @@ export function drawChart(
   theme: Theme = DEFAULT_THEME,
   cache: RenderCache = createRenderCache(),
 ): void {
+  if (s.pending) s = { ...s, progress: withPending(s.progress, s.pending) };
   const { chart, viewport: v } = s;
   const W = Math.round(viewW * dpr);
   const H = Math.round(viewH * dpr);
