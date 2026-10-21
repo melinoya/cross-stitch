@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dmcColor, dmcName } from '../../src/core/dmc';
+import { dmcColor, dmcName, normalizeDmcCode } from '../../src/core/dmc';
 import { parsedDragon, parsedWhatDwells } from '../helpers/parsed';
 
 describe('dmc', () => {
@@ -20,6 +20,15 @@ describe('dmc', () => {
     expect(dmcColor('0310')).toBe('#000000');
     expect(dmcColor('0')).toBeNull();
     expect(dmcColor('00')).toBeNull();
+  });
+  it('has one code normaliser: case, spaces, leading zeros, WHITE as BLANC', () => {
+    expect(normalizeDmcCode('01')).toBe(normalizeDmcCode('1'));
+    expect(normalizeDmcCode(' 001 ')).toBe('1');
+    expect(normalizeDmcCode('0310')).toBe('310');
+    expect(normalizeDmcCode('blanc')).toBe('BLANC');
+    expect(normalizeDmcCode('White')).toBe('BLANC');
+    expect(normalizeDmcCode('b5200')).toBe('B5200');
+    expect(normalizeDmcCode('00')).toBe('0');
   });
   it('returns full names', () => {
     expect(dmcName('01')).toBe('White Tin');

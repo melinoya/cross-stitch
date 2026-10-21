@@ -505,32 +505,31 @@ interface Thread {
 
 let table: Map<string, Thread> | undefined;
 
+/**
+ * The one DMC code normaliser: '01', '1' and ' 001' are the same thread, as
+ * are 'blanc', 'BLANC' and 'WHITE'. Use it whenever two codes are compared.
+ */
+export function normalizeDmcCode(code: string): string {
+  const c = code.trim().toUpperCase();
+  if (c === 'WHITE') return 'BLANC';
+  return /^\d+$/.test(c) ? c.replace(/^0+(?=.)/, '') : c;
+}
+
 function threads(): Map<string, Thread> {
   if (!table) {
     table = new Map();
     for (const row of ROWS) {
       const [code, name, hex] = row.split('|');
-      table.set(code.toUpperCase(), { name, color: `#${hex}` });
+      table.set(normalizeDmcCode(code), { name, color: `#${hex}` });
     }
     // Deliberate override: the source has Blanc as #FCFBF8, we show pure white (plan test requires it).
-    const blanc = table.get('BLANC')!;
-    blanc.color = '#FFFFFF';
-    table.set('WHITE', blanc);
+    table.get('BLANC')!.color = '#FFFFFF';
   }
   return table;
 }
 
 function find(code: string): Thread | null {
-  const t = threads();
-  const c = code.trim().toUpperCase();
-  const direct = t.get(c);
-  if (direct) return direct;
-  // Only leading zeros differ: '1' / '001' -> '01'. Source uses '01'..'09'.
-  if (/^\d+$/.test(c)) {
-    const n = c.replace(/^0+/, '');
-    return t.get(n) ?? t.get(n.padStart(2, '0')) ?? null;
-  }
-  return null;
+  return threads().get(normalizeDmcCode(code)) ?? null;
 }
 
 /** '#RRGGBB' (uppercase) for a DMC code, or null if unknown. */

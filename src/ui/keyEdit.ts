@@ -1,6 +1,6 @@
 // Pure key edits for the key-edit screen. Each returns a new Chart that shares
 // the cells with the input; the input is never mutated.
-import { dmcName } from '../core/dmc';
+import { dmcName, normalizeDmcCode } from '../core/dmc';
 import type { Chart, KeyEntry, SymbolId } from '../core/types';
 
 export interface KeyFix {
@@ -8,11 +8,8 @@ export interface KeyFix {
   name?: string;
 }
 
-/** '01' and '1', 'blanc' and 'BLANC' are the same thread. */
-export const sameCode = (a: string, b: string): boolean => {
-  const norm = (c: string) => c.trim().toLowerCase().replace(/^0+(?=.)/, '');
-  return norm(a) === norm(b);
-};
+/** '01' and '1', 'blanc' and 'BLANC' are the same thread (normalizeDmcCode). */
+export const sameCode = (a: string, b: string): boolean => normalizeDmcCode(a) === normalizeDmcCode(b);
 
 /**
  * Assigns a DMC colour to a symbol. An existing key entry of that symbol is

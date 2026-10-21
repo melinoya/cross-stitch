@@ -2,14 +2,13 @@
 // callbacks (Ruling 6). Persistent storage is requested once on start.
 import { useEffect, useRef, useState } from 'react';
 import { getChart } from '../core/storage';
+import { CHART_MISSING } from './messages';
 import { requestPersistence, type Persistence } from './persist';
 import { navigate, type Route, useRoute } from './router';
 import { ChartList } from './screens/ChartList';
 import { ChartScreen } from './screens/ChartScreen';
 import { KeyEdit } from './screens/KeyEdit';
 import { Upload } from './screens/Upload';
-
-const MISSING = 'Схема не найдена. Возможно, её удалили.';
 
 const routeId = (r: Route): string | null => (r.name === 'chart' || r.name === 'key-edit' ? r.id : null);
 
@@ -41,7 +40,7 @@ export function App() {
     getChart(id).then(
       (stored) => {
         if (live && !stored) {
-          setNotice(MISSING);
+          setNotice(CHART_MISSING);
           navigate({ name: 'list' }, true);
         }
       },

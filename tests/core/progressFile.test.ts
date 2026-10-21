@@ -57,6 +57,21 @@ describe('progress file', () => {
     expect('error' in (await importProgress(blob, stub(4, 4, 'Новое')))).toBe(false);
   });
 
+  it("returns the file's chart title", async () => {
+    const blob = exportProgress(stub(4, 4, 'Старое'), createProgress(16));
+    const r = await importProgress(blob, stub(4, 4, 'Новое'));
+    if ('error' in r) throw new Error(r.error);
+    expect(r.title).toBe('Старое');
+  });
+
+  it('returns an empty title when the file has none', async () => {
+    const chart = stub(4, 4);
+    const good = JSON.parse(await text(exportProgress(chart, createProgress(16))));
+    const r = await importProgress(blobOf(JSON.stringify({ ...good, chart: { width: 4, height: 4 } })), chart);
+    if ('error' in r) throw new Error(r.error);
+    expect(r.title).toBe('');
+  });
+
   it('returns an error for garbage', async () => {
     const e = { error: 'Файл не похож на файл прогресса Крестика' };
     const chart = stub(4, 4);

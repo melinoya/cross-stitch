@@ -67,18 +67,24 @@ export function strokeEnd(s: ChartSessionState, now: number): ChartSessionState 
   return { ...s, stroke: null, progress: applyMarks(s.progress, cells, value, now) };
 }
 
-export function setMode(s: ChartSessionState, mode: Mode): ChartSessionState {
+/**
+ * setMode, clearSelection and undo can arrive while a finger is still down
+ * (another button, a second pointer): the pending stroke is committed first,
+ * exactly as strokeEnd would, so it is never silently dropped.
+ */
+export function setMode(s: ChartSessionState, mode: Mode, now: number): ChartSessionState {
   if (mode === 'mark' && s.highlight === null) return s;
-  return { ...s, mode, stroke: null };
+  return { ...strokeEnd(s, now), mode };
 }
 
-export function clearSelection(s: ChartSessionState): ChartSessionState {
-  return { ...s, selected: null, highlight: null, mode: 'view', stroke: null };
+export function clearSelection(s: ChartSessionState, now: number): ChartSessionState {
+  return { ...strokeEnd(s, now), selected: null, highlight: null, mode: 'view' };
 }
 
-export function undo(s: ChartSessionState): ChartSessionState {
-  const r = undoLast(s.progress);
-  return r ? { ...s, progress: r.progress, stroke: null } : s;
+export function undo(s: ChartSessionState, now: number): ChartSessionState {
+  const committed = strokeEnd(s, now);
+  const r = undoLast(committed.progress);
+  return r ? { ...committed, progress: r.progress } : committed;
 }
 
 /** Highlight a symbol picked outside the canvas (key tab): view mode, no selected cell. */

@@ -1,6 +1,7 @@
 // «Мои схемы»: stored charts newest first with size and stitched percent,
 // «Загрузить PDF», delete with an in-page confirmation, and the export hint
-// when the browser refused persistent storage.
+// when persistent storage was refused or is unavailable, and the CC BY 4.0
+// credit for the thread colours.
 import { useEffect, useState } from 'react';
 import { countBySymbol } from '../../core/progress';
 import { deleteChart, listCharts, loadProgress, type StoredChart } from '../../core/storage';
@@ -84,7 +85,7 @@ export function ChartList({ persistence, notice, onDismissNotice, onOpen, onUplo
           Загрузить PDF
         </button>
       </header>
-      {persistence === 'denied' && (
+      {(persistence === 'denied' || persistence === 'unsupported') && (
         <div className="banner banner--warn cl__banner" role="note">
           <span>
             {DENIED_TEXT}
@@ -139,6 +140,16 @@ export function ChartList({ persistence, notice, onDismissNotice, onOpen, onUplo
             ))}
           </ul>
         )}
+        <footer className="cl__credit">
+          Цвета ниток:{' '}
+          <a href="https://github.com/makebead/craft-color-codes" target="_blank" rel="noopener noreferrer">
+            craft-color-codes
+          </a>{' '}
+          (MakeBead),{' '}
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">
+            CC BY 4.0
+          </a>
+        </footer>
       </div>
       {confirm && (
         <div className="overlay" onClick={() => !busy && setConfirm(null)}>

@@ -67,7 +67,7 @@ export function KeyTable({ rows, filter, onFilter, onPick, onEditKey }: KeyTable
                   {r.index === null && <span className="key__note"> · нет на схеме</span>}
                 </span>
                 <span className="key__num">
-                  {formatCount(r.done)} / {formatCount(r.total)}
+                  {r.repeat ? '-' : `${formatCount(r.done)} / ${formatCount(r.total)}`}
                 </span>
               </button>
             </li>

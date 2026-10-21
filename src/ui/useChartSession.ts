@@ -14,9 +14,9 @@ type Action =
   | { type: 'strokeStart'; col: number; row: number }
   | { type: 'strokeMove'; col: number; row: number }
   | { type: 'strokeEnd'; now: number }
-  | { type: 'setMode'; mode: Mode }
-  | { type: 'clearSelection' }
-  | { type: 'undo' }
+  | { type: 'setMode'; mode: Mode; now: number }
+  | { type: 'clearSelection'; now: number }
+  | { type: 'undo'; now: number }
   | { type: 'focusSymbol'; index: number }
   | { type: 'replace'; stitched: Uint8Array; markedAt: Uint32Array };
 
@@ -32,11 +32,11 @@ function reducer(chart: Chart) {
       case 'strokeEnd':
         return S.strokeEnd(s, a.now);
       case 'setMode':
-        return S.setMode(s, a.mode);
+        return S.setMode(s, a.mode, a.now);
       case 'clearSelection':
-        return S.clearSelection(s);
+        return S.clearSelection(s, a.now);
       case 'undo':
-        return S.undo(s);
+        return S.undo(s, a.now);
       case 'focusSymbol':
         return S.focusSymbol(s, a.index);
       case 'replace':
@@ -131,9 +131,9 @@ export function useChartSession(chartId: string, chart: Chart, initialProgress: 
       strokeStart: (col, row) => dispatch({ type: 'strokeStart', col, row }),
       strokeMove: (col, row) => dispatch({ type: 'strokeMove', col, row }),
       strokeEnd: () => dispatch({ type: 'strokeEnd', now: nowSeconds() }),
-      setMode: (mode) => dispatch({ type: 'setMode', mode }),
-      clearSelection: () => dispatch({ type: 'clearSelection' }),
-      undo: () => dispatch({ type: 'undo' }),
+      setMode: (mode) => dispatch({ type: 'setMode', mode, now: nowSeconds() }),
+      clearSelection: () => dispatch({ type: 'clearSelection', now: nowSeconds() }),
+      undo: () => dispatch({ type: 'undo', now: nowSeconds() }),
       focusSymbol: (index) => dispatch({ type: 'focusSymbol', index }),
       replace: (stitched, markedAt) => {
         flushNext.current = true;

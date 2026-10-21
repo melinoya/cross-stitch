@@ -2,7 +2,7 @@
 // plus chart symbols missing from the key, the three filters, and the number
 // formatting used on the chart screen.
 import { dmcColor, dmcName } from '../../core/dmc';
-import type { KeyIssue } from '../../core/reconcile';
+import { issueSymbol, type KeyIssue } from '../../core/reconcile';
 import type { Chart, KeyEntry, SymbolId } from '../../core/types';
 
 export interface KeyRow {
@@ -16,13 +16,16 @@ export interface KeyRow {
   color: string | null;
   done: number;
   total: number;
+  /**
+   * A later key entry for a symbol already listed (duplicate): its cells are
+   * counted on the first row, so this row shows no counts.
+   */
+  repeat: boolean;
   /** The symbol takes part in a reconcile issue. */
   disputed: boolean;
 }
 
 export type KeyFilter = 'all' | 'on-chart' | 'disputed';
-
-const issueSymbol = (i: KeyIssue): SymbolId => ('symbol' in i ? i.symbol : i.entry.symbol);
 
 /** Key entries in key order, then chart symbols missing from the key in chart order. */
 export function keyRows(
@@ -32,7 +35,7 @@ export function keyRows(
 ): KeyRow[] {
   const disputed = new Set(issues.map(issueSymbol));
   const indexOf = new Map(chart.symbols.map((s, i) => [s, i] as const));
-  const row = (symbol: SymbolId, entry: KeyEntry | null): KeyRow => {
+  const row = (symbol: SymbolId, entry: KeyEntry | null, repeat = false): KeyRow => {
     const index = indexOf.get(symbol) ?? null;
     const c = index === null ? undefined : counts.get(index);
     return {
@@ -43,11 +46,12 @@ export function keyRows(
       color: entry ? dmcColor(entry.code) : null,
       done: c?.done ?? 0,
       total: c?.total ?? 0,
+      repeat,
       disputed: disputed.has(symbol),
     };
   };
   const inKey = new Set(chart.key.map((e) => e.symbol));
-  const rows = chart.key.map((e) => row(e.symbol, e));
+  const rows = chart.key.map((e, k) => row(e.symbol, e, chart.key.findIndex((f) => f.symbol === e.symbol) < k));
   chart.symbols.forEach((s, i) => {
     if (i > 0 && !inKey.has(s) && (counts.get(i)?.total ?? 0) > 0) rows.push(row(s, null));
   });

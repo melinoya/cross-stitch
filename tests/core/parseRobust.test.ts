@@ -71,6 +71,33 @@ describe('parseInWorker', () => {
     expect(w.last().terminate).toHaveBeenCalled();
   });
 
+  it('terminates the worker when the signal aborts, and ignores a later result', async () => {
+    const w = stubWorker();
+    const ctrl = new AbortController();
+    const progress = vi.fn();
+    const p = parseInWorker(new ArrayBuffer(4), progress, ctrl.signal);
+    const worker = w.last();
+    expect(worker.terminate).not.toHaveBeenCalled();
+    ctrl.abort();
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+    await expect(p).resolves.toEqual({ kind: 'error', message: 'Разбор отменён' });
+    worker.onmessage?.({ data: { type: 'progress', done: 1, total: 2 } });
+    expect(progress).not.toHaveBeenCalled();
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start a worker for an already aborted signal', async () => {
+    const created = vi.fn();
+    vi.stubGlobal('Worker', function CountingWorker() {
+      created();
+      return { onmessage: null, onerror: null, onmessageerror: null, postMessage: vi.fn(), terminate: vi.fn() };
+    });
+    const ctrl = new AbortController();
+    ctrl.abort();
+    await expect(parseInWorker(new ArrayBuffer(4), undefined, ctrl.signal)).resolves.toMatchObject({ kind: 'error' });
+    expect(created).not.toHaveBeenCalled();
+  });
+
   it('resolves with an error when posting fails', async () => {
     vi.stubGlobal('Worker', function FailingWorker() {
       const fake = { onmessage: null, onerror: null, onmessageerror: null, terminate: vi.fn(), postMessage: vi.fn(() => { throw new Error('DataCloneError'); }) };

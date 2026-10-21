@@ -100,3 +100,14 @@
 .cl__delete {
   color: var(--danger);
 }
+
+.cl__credit {
+  padding: 24px 16px 16px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.cl__credit a {
+  color: inherit;
+}

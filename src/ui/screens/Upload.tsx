@@ -28,10 +28,18 @@ export function Upload({ onOpen, onCancel }: UploadProps) {
   const [state, setState] = useState<Step>({ step: 'pick' });
   // Bumped on cancel and unmount: a parse that finishes later is ignored.
   const run = useRef(0);
-  useEffect(() => () => void run.current++, []);
+  // Aborts the running parse: «Отмена», unmount and a new file stop its worker.
+  const parse = useRef<AbortController | null>(null);
+  const stop = () => {
+    run.current++;
+    parse.current?.abort();
+    parse.current = null;
+  };
+  useEffect(() => stop, []);
 
   const start = async (file: File) => {
-    const id = ++run.current;
+    stop();
+    const id = run.current;
     const current = () => run.current === id;
     setState({ step: 'reading' });
     try {
@@ -45,9 +53,15 @@ export function Upload({ onOpen, onCancel }: UploadProps) {
         return;
       }
       setState({ step: 'parsing', done: 0, total: 0 });
-      const result = await parseInWorker(bytes.slice(0), (done, total) => {
-        if (current()) setState({ step: 'parsing', done, total });
-      });
+      const ctrl = new AbortController();
+      parse.current = ctrl;
+      const result = await parseInWorker(
+        bytes.slice(0),
+        (done, total) => {
+          if (current()) setState({ step: 'parsing', done, total });
+        },
+        ctrl.signal,
+      );
       if (!current()) return;
       if (result.kind === 'chart') setState({ step: 'edit', chart: result.chart, report: result.report, hash, bytes });
       else setState({ step: 'failed', message: result.kind === 'image-only' ? IMAGE_ONLY : result.message });
@@ -57,7 +71,7 @@ export function Upload({ onOpen, onCancel }: UploadProps) {
   };
 
   const cancel = () => {
-    run.current++;
+    stop();
     onCancel();
   };
 

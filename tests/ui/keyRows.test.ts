@@ -3,7 +3,7 @@ import { applyMarks, countBySymbol, createProgress } from '../../src/core/progre
 import { reconcile } from '../../src/core/reconcile';
 import type { Chart } from '../../src/core/types';
 import { displayName, filterRows, formatCount, formatPercent, keyRows, stitchTotals } from '../../src/ui/chart/keyRows';
-import { tinyOk, tinyWithMissingKey } from '../helpers/tinyCharts';
+import { tinyOk, tinyWithDuplicate, tinyWithMissingKey } from '../helpers/tinyCharts';
 
 const rowsOf = (chart: Chart, marked: number[] = []) => {
   const p = applyMarks(createProgress(chart.cells.length), marked, true, 1);
@@ -71,6 +71,16 @@ describe('keyRows', () => {
     chart.key.push({ symbol: 'courier:Q', brand: 'DMC', code: '666', name: 'Red' });
     const q = rowsOf(chart).find((r) => r.symbol === 'courier:Q')!;
     expect(q).toMatchObject({ index: null, done: 0, total: 0, disputed: true });
+  });
+
+  it('counts a duplicated symbol on its first row only', () => {
+    const rows = rowsOf(tinyWithDuplicate(), [0]);
+    expect(rows.map((r) => [r.symbol, r.code, r.repeat])).toEqual([
+      ['ursa:A', '310', false],
+      ['ursa:A', '321', true],
+      ['courier:B', '666', false],
+    ]);
+    expect(rows[0]).toMatchObject({ done: 1, total: 2 });
   });
 
   it('filters all / on chart / disputed', () => {

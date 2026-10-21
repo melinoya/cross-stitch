@@ -105,6 +105,17 @@ describe('symbolColors and symbolLabel', () => {
     expect(symbolColors(chart)).toEqual(['', '#000000', '#808080', '#808080']);
   });
 
+  it('takes the first key entry of a duplicated symbol, like the key tab', () => {
+    const chart: Chart = {
+      ...tiny(1, 1, [1], ['', 'courier:A']),
+      key: [
+        { symbol: 'courier:A', brand: 'DMC', code: '310', name: 'Black' },
+        { symbol: 'courier:A', brand: 'DMC', code: 'blanc', name: 'White' },
+      ],
+    };
+    expect(symbolColors(chart)).toEqual(['', '#000000']);
+  });
+
   it('labels unicode symbols by their glyph and cid symbols by number', () => {
     expect(symbolLabel('courier:K')).toEqual({ font: 'courier', text: 'K' });
     expect(symbolLabel("ursa:'")).toEqual({ font: 'ursa', text: "'" });

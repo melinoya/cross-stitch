@@ -13,6 +13,7 @@ import { KeyTable } from '../chart/KeyTable';
 import { type KeyFilter, formatCount, formatPercent, keyRows, stitchTotals } from '../chart/keyRows';
 import { type RenderState, symbolColors } from '../chart/renderer';
 import type { Cell, Viewport } from '../chart/viewport';
+import { CHART_MISSING } from '../messages';
 import { useChartSession } from '../useChartSession';
 import './chartScreen.css';
 
@@ -53,7 +54,7 @@ export function ChartScreen(props: ChartScreenProps) {
   }, [chartId]);
 
   if (loaded === null) return <p className="screen-msg">Загрузка…</p>;
-  if (loaded === 'missing') return <BackMessage text="Схема не найдена. Возможно, она удалена." onBack={props.onBack} />;
+  if (loaded === 'missing') return <BackMessage text={CHART_MISSING} onBack={props.onBack} />;
   if (loaded === 'failed') return <BackMessage text="Не удалось открыть схему." onBack={props.onBack} />;
   return <ChartView key={chartId} {...props} stored={loaded.stored} initialProgress={loaded.progress} />;
 }
@@ -71,7 +72,15 @@ function BackMessage({ text, onBack }: { text: string; onBack(): void }) {
 
 type Notice = { kind: 'info' | 'error'; text: string };
 type Dialog =
-  | { kind: 'import'; source: 'file' | 'pk'; stitched: Uint8Array; markedAt: Uint32Array; found: number }
+  | {
+      kind: 'import';
+      source: 'file' | 'pk';
+      stitched: Uint8Array;
+      markedAt: Uint32Array;
+      found: number;
+      /** Chart title stored in an own progress file (not for Pattern Keeper). */
+      title?: string;
+    }
   | { kind: 'delete' };
 
 function countOnes(a: Uint8Array): number {
@@ -89,6 +98,23 @@ function download(blob: Blob, name: string): void {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/**
+ * iOS standalone PWAs ignore <a download>; there the share sheet is the way to
+ * save a file. AbortError means the user closed the sheet: nothing to report.
+ */
+async function saveFile(blob: Blob, name: string): Promise<void> {
+  const file = new File([blob], name, { type: blob.type });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) throw e;
+    }
+    return;
+  }
+  download(blob, name);
 }
 
 function ChartView({
@@ -205,7 +231,9 @@ function ChartView({
       label: 'Сохранить прогресс в файл',
       run: () => {
         setMenuOpen(false);
-        download(exportProgress(chart, progress), progressFileName(chart, new Date()));
+        saveFile(exportProgress(chart, progress), progressFileName(chart, new Date())).catch(() =>
+          setNotice({ kind: 'error', text: 'Не удалось сохранить файл' }),
+        );
       },
     },
     { label: 'Загрузить прогресс из файла', run: () => pick(fileInput.current) },
@@ -350,6 +378,10 @@ function ChartView({
           <div className="dialog" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             {dialog.kind === 'import' ? (
               <>
+                {dialog.title !== undefined && <p>Файл от схемы «{dialog.title}»</p>}
+                {dialog.title !== undefined && dialog.title !== chart.title && (
+                  <p className="dialog__warning">Название не совпадает с этой схемой. Проверьте, что это нужный файл.</p>
+                )}
                 <p>
                   {dialog.source === 'pk' ? 'Найдено' : 'В файле'} {formatCount(dialog.found)} вышитых клеток. Текущие
                   отметки ({formatCount(done)}) будут заменены.

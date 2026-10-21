@@ -6,7 +6,8 @@ const VERSION = 1;
 const NOT_PROGRESS = 'Файл не похож на файл прогресса Крестика';
 const TOO_NEW = 'Файл прогресса от более новой версии приложения';
 
-export type ImportResult = { stitched: Uint8Array; markedAt: Uint32Array } | { error: string };
+/** `title` is the chart title stored in the file ('' if missing), for the confirmation dialog. */
+export type ImportResult = { stitched: Uint8Array; markedAt: Uint32Array; title: string } | { error: string };
 
 function toBase64(bytes: Uint8Array): string {
   let s = '';
@@ -83,7 +84,8 @@ export async function importProgress(file: Blob, chart: Chart): Promise<ImportRe
     const bits = fromBase64(data.stitched);
     const times = fromBase64(data.markedAt);
     if (bits.length !== Math.ceil(size / 8) || times.length !== size * 4) return { error: NOT_PROGRESS };
-    return { stitched: unpackBits(bits, size), markedAt: unpackTimes(times, size) };
+    const title = typeof c.title === 'string' ? c.title : '';
+    return { stitched: unpackBits(bits, size), markedAt: unpackTimes(times, size), title };
   } catch {
     return { error: NOT_PROGRESS };
   }

@@ -135,7 +135,9 @@ const FALLBACK_COLOR = '#808080';
 
 /** Thread colour per symbol index from the key through the DMC table; grey when unknown. */
 export function symbolColors(chart: Chart): string[] {
-  const bySymbol = new Map(chart.key.map((k) => [k.symbol, k.code]));
+  // The first entry wins for a duplicated symbol, as in the key tab and the bottom panel.
+  const bySymbol = new Map<string, string>();
+  for (const k of chart.key) if (!bySymbol.has(k.symbol)) bySymbol.set(k.symbol, k.code);
   return chart.symbols.map((id, i) => {
     if (i === 0) return '';
     const code = bySymbol.get(id);

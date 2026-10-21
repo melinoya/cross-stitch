@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reconcile } from '../../src/core/reconcile';
+import { issueSymbol, reconcile, symbolCellCounts } from '../../src/core/reconcile';
 import { parsedDragon, parsedWhatDwells } from '../helpers/parsed';
 import {
   tinyNoStitches,
@@ -52,5 +52,20 @@ describe('reconcile', () => {
   it('Dragon is consistent', async () => {
     const issues = reconcile((await parsedDragon()).chart);
     expect(issues).toEqual([]);
+  });
+});
+
+describe('symbolCellCounts and issueSymbol', () => {
+  it('counts cells per chart symbol, without the empty symbol', () => {
+    // tinyOk cells: ursa:A, ursa:A, courier:B, empty
+    expect(symbolCellCounts(tinyOk())).toEqual(new Map([['ursa:A', 2], ['courier:B', 1]]));
+  });
+
+  it('names the symbol of every issue kind', () => {
+    expect(reconcile(tinyWithMissingKey()).map(issueSymbol)).toEqual(['ursa:Z']);
+    expect(reconcile(tinyWithDuplicate()).map(issueSymbol)).toEqual(
+      reconcile(tinyWithDuplicate()).map((i) => ('symbol' in i ? i.symbol : i.entry.symbol)),
+    );
+    expect(reconcile(tinyWithWrongCount()).map(issueSymbol).length).toBeGreaterThan(0);
   });
 });

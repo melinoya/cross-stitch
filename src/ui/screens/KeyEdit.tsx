@@ -5,14 +5,15 @@
 // mode 'new': the chart from Upload, not stored yet; onDone gets the edited chart.
 // mode 'existing': loads the stored chart, saves the edited key with updateChart.
 import { useEffect, useMemo, useState } from 'react';
-import { dmcColor, dmcName } from '../../core/dmc';
-import { type KeyIssue, reconcile } from '../../core/reconcile';
+import { dmcColor, dmcName, normalizeDmcCode } from '../../core/dmc';
+import { issueSymbol, type KeyIssue, reconcile, symbolCellCounts } from '../../core/reconcile';
 import { getChart, type StoredChart, updateChart } from '../../core/storage';
 import type { Chart, KeyEntry, ParseReport, SymbolId } from '../../core/types';
 import { displayName, formatCount } from '../chart/keyRows';
 import { Swatch } from '../chart/KeyTable';
 import { SymbolGlyph } from '../chart/SymbolGlyph';
 import { applyKeyFix, type KeyFix, renameEntry, sameCode } from '../keyEdit';
+import { CHART_MISSING } from '../messages';
 import './chartScreen.css';
 import './keyEdit.css';
 
@@ -58,7 +59,7 @@ function ExistingKeyEdit({ chartId, onDone, onCancel }: { chartId: string; onDon
 
   if (failed) return <Message text="Не удалось открыть схему." onBack={onCancel} />;
   if (stored === undefined) return <p className="screen-msg">Загрузка…</p>;
-  if (stored === null) return <Message text="Схема не найдена. Возможно, её удалили." onBack={onCancel} />;
+  if (stored === null) return <Message text={CHART_MISSING} onBack={onCancel} />;
   return (
     <KeyEditor
       initial={stored.chart}
@@ -98,7 +99,7 @@ function KeyEditor({ initial, report, onSave, onCancel }: KeyEditorProps) {
   const [saveError, setSaveError] = useState(false);
 
   const issues = useMemo(() => reconcile(chart), [chart]);
-  const cellCounts = useMemo(() => countCells(chart), [chart]);
+  const cellCounts = useMemo(() => symbolCellCounts(chart), [chart]);
   const disputed = useMemo(() => new Set(issues.filter(needsAction).map(issueSymbol)), [issues]);
   const options = useMemo(() => uniqueByCode(chart.key), [chart.key]);
   const actionable = issues.filter(needsAction).length;
@@ -327,8 +328,6 @@ function EntryEditor({ initialCode, initialName, options, onApply, onCancel }: E
   );
 }
 
-const issueSymbol = (i: KeyIssue): SymbolId => ('symbol' in i ? i.symbol : i.entry.symbol);
-
 /** 'key-not-on-chart' is information only. */
 const needsAction = (i: KeyIssue) => i.kind !== 'key-not-on-chart';
 
@@ -355,16 +354,10 @@ function stitches(n: number): string {
   return `${formatCount(n)} ${word}`;
 }
 
-function countCells(chart: Chart): Map<SymbolId, number> {
-  const counts = new Array<number>(chart.symbols.length).fill(0);
-  for (const v of chart.cells) counts[v]++;
-  return new Map(chart.symbols.map((s, i) => [s, i === 0 ? 0 : counts[i]] as const));
-}
-
 function uniqueByCode(key: readonly KeyEntry[]): KeyEntry[] {
   const seen = new Set<string>();
   return key.filter((e) => {
-    const k = e.code.trim().toLowerCase();
+    const k = normalizeDmcCode(e.code);
     if (seen.has(k)) return false;
     seen.add(k);
     return true;

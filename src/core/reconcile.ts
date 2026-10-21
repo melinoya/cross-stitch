@@ -10,15 +10,22 @@ export type KeyIssue =
 
 const bySymbol = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+/** The symbol an issue is about. */
+export const issueSymbol = (i: KeyIssue): SymbolId => ('symbol' in i ? i.symbol : i.entry.symbol);
+
+/** Cells per chart symbol (every symbol of chart.symbols except the empty one, 0 if unused). */
+export function symbolCellCounts(chart: Chart): Map<SymbolId, number> {
+  const counts = new Array<number>(chart.symbols.length).fill(0);
+  for (const v of chart.cells) counts[v]++;
+  return new Map(chart.symbols.slice(1).map((s, i) => [s, counts[i + 1]] as const));
+}
+
 /**
  * Compare the key with what is actually on the chart.
  * Issues are grouped by kind (order of the KeyIssue union), then sorted by symbol.
  */
 export function reconcile(chart: Chart): KeyIssue[] {
-  const counts = new Array<number>(chart.symbols.length).fill(0);
-  for (const v of chart.cells) counts[v]++;
-  const onChart = new Map<SymbolId, number>();
-  for (let i = 1; i < chart.symbols.length; i++) onChart.set(chart.symbols[i], counts[i]);
+  const onChart = symbolCellCounts(chart);
 
   const entriesBySymbol = new Map<SymbolId, KeyEntry[]>();
   for (const e of chart.key) {
@@ -54,8 +61,7 @@ export function reconcile(chart: Chart): KeyIssue[] {
     if (dmcColor(entry.code) === null) unknown.push({ kind: 'unknown-color', entry });
   }
 
-  const sym = (i: KeyIssue) => ('symbol' in i ? i.symbol : i.entry.symbol);
-  const sorted = (list: KeyIssue[]) => list.sort((a, b) => bySymbol(sym(a), sym(b)));
+  const sorted = (list: KeyIssue[]) => list.sort((a, b) => bySymbol(issueSymbol(a), issueSymbol(b)));
   return [
     ...sorted(notInKey),
     ...sorted(keyNotOnChart),
