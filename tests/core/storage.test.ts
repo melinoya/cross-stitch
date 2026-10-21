@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyMarks, createProgress } from '../../src/core/progress';
 import {
   _resetDbForTests, deleteChart, findChartByHash, getChart, listCharts, loadProgress,
-  saveChart, saveProgress, sha256, type StoredChart,
+  saveChart, saveProgress, sha256, updateChart, type StoredChart,
 } from '../../src/core/storage';
 import { createSaveScheduler } from '../../src/core/saveScheduler';
 
@@ -31,6 +31,16 @@ describe('storage', () => {
     await deleteChart('c1');
     expect(await listCharts()).toEqual([]);
     expect((await loadProgress('c1', 10)).count).toBe(0);
+  });
+
+  it('updateChart replaces the chart record and keeps the pdf and progress', async () => {
+    await saveChart(stored, new Blob(['pdf']));
+    await saveProgress('c1', applyMarks(createProgress(4), [0], true, 1));
+    const key = [{ symbol: 'ursa:A', brand: 'DMC', code: '310', name: 'Black' }];
+    await updateChart({ ...stored, chart: { ...stored.chart, key } });
+    expect((await getChart('c1'))?.chart.key).toEqual(key);
+    expect(await listCharts()).toHaveLength(1);
+    expect((await loadProgress('c1', 4)).count).toBe(1);
   });
 
   it('sha256 gives lowercase hex', async () => {

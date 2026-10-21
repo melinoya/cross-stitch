@@ -21,8 +21,13 @@ const post = (message: ParseMessage) => self.postMessage(message);
 
 self.onmessage = async (event: MessageEvent<ParseRequest>) => {
   if (event.data?.type !== 'parse') return;
-  const result = await parseChartPdf(event.data.data, (done, total) =>
-    post({ type: 'progress', done, total }),
-  );
+  let result: ParseResult;
+  try {
+    result = await parseChartPdf(event.data.data, (done, total) => post({ type: 'progress', done, total }));
+  } catch (e) {
+    // parseChartPdf is not supposed to throw; the client must still get an answer.
+    const detail = e instanceof Error ? e.message : String(e);
+    result = { kind: 'error', message: `Не удалось разобрать схему: непредвиденная ошибка (${detail})` };
+  }
   post({ type: 'result', result });
 };

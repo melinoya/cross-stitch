@@ -46,6 +46,11 @@ export async function saveChart(c: StoredChart, pdf: Blob): Promise<void> {
   await Promise.all([tx.objectStore('charts').put(c), tx.objectStore('pdfs').put(pdf, c.id), tx.done]);
 }
 
+/** Replaces the chart record only (key edits); the PDF and progress stay. */
+export async function updateChart(c: StoredChart): Promise<void> {
+  await (await db()).put('charts', c);
+}
+
 export async function findChartByHash(hash: string): Promise<StoredChart | undefined> {
   return (await db()).getFromIndex('charts', 'pdfHash', hash);
 }

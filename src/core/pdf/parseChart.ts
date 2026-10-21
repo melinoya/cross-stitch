@@ -137,16 +137,17 @@ export async function parseChartPdf(
   data: ArrayBuffer,
   onProgress?: (done: number, total: number) => void,
 ): Promise<ParseResult> {
-  const task = getDocument({
-    data: new Uint8Array(data),
-    ...PDF_DOCUMENT_OPTIONS,
-    // Nothing is rendered. In a Web Worker there is no `document` to attach
-    // font faces to, and this also matches pdf.js's Node defaults (tests).
-    disableFontFace: true,
-    useSystemFonts: false,
-    verbosity: VerbosityLevel.ERRORS,
-  });
+  let task: ReturnType<typeof getDocument> | null = null;
   try {
+    task = getDocument({
+      data: new Uint8Array(data),
+      ...PDF_DOCUMENT_OPTIONS,
+      // Nothing is rendered. In a Web Worker there is no `document` to attach
+      // font faces to, and this also matches pdf.js's Node defaults (tests).
+      disableFontFace: true,
+      useSystemFonts: false,
+      verbosity: VerbosityLevel.ERRORS,
+    });
     const doc = await task.promise;
     const total = doc.numPages;
     const sheets: Sheet[] = [];
@@ -198,6 +199,11 @@ export async function parseChartPdf(
     const reason = isPageError(e) ? e.message : describeError(e);
     return { kind: 'error', message: FAILED + reason };
   } finally {
-    await task.destroy();
+    // A failing cleanup must not turn a result into a rejection.
+    try {
+      await task?.destroy();
+    } catch {
+      // ignored
+    }
   }
 }
