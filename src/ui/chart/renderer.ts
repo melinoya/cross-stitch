@@ -25,7 +25,7 @@ export interface RenderState {
  * Progress as it will be once `pending` is applied: a copy with those cells set,
  * or `p` itself when nothing is pending. Undo history and timestamps are shared.
  */
-export function withPending(p: Progress, pending: RenderState['pending']): Progress {
+export const withPending = (p: Progress, pending: RenderState['pending']): Progress => {
   if (!pending || pending.cells.length === 0) return p;
   const stitched = p.stitched.slice();
   const v = pending.value ? 1 : 0;
@@ -40,7 +40,7 @@ export function withPending(p: Progress, pending: RenderState['pending']): Progr
 export type Level = 'overview' | 'cells' | 'symbols';
 
 /** < 4 px per cell: bitmap only; 4..10: cells and grid; >= 10: symbols too. */
-export function levelOfDetail(scale: number): Level {
+export const levelOfDetail = (scale: number): Level => {
   if (scale < 4) return 'overview';
   return scale < 10 ? 'cells' : 'symbols';
 }
@@ -117,7 +117,7 @@ export const THEME_VARS: Record<keyof Theme, string> = {
 };
 
 /** Theme from the custom properties on `el`; missing ones keep the default. */
-export function readTheme(el: Element): Theme {
+export const readTheme = (el: Element): Theme => {
   const style = getComputedStyle(el);
   const theme = { ...DEFAULT_THEME };
   for (const key of Object.keys(THEME_VARS) as (keyof Theme)[]) {
@@ -130,7 +130,7 @@ export function readTheme(el: Element): Theme {
 export type Rgba = [number, number, number, number];
 
 /** '#rgb' | '#rrggbb' | '#rrggbbaa' -> [r, g, b, a] (0..255), otherwise null. */
-export function parseColor(css: string): Rgba | null {
+export const parseColor = (css: string): Rgba | null => {
   const m = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(css.trim());
   if (!m) return null;
   let hex = m[1];
@@ -142,7 +142,7 @@ export function parseColor(css: string): Rgba | null {
 const FALLBACK_COLOR = '#808080';
 
 /** Thread colour per symbol index from the key through the DMC table; grey when unknown. */
-export function symbolColors(chart: Chart): string[] {
+export const symbolColors = (chart: Chart): string[] => {
   // The first entry wins for a duplicated symbol, as in the key tab and the bottom panel.
   const bySymbol = new Map<string, string>();
   for (const k of chart.key) if (!bySymbol.has(k.symbol)) bySymbol.set(k.symbol, k.code);
@@ -160,7 +160,7 @@ export type GlyphFont = 'courier' | 'ursa' | 'cid-courier' | 'cid-ursa';
  * frame (Ruling 5). The family stays visible: courier glyphs in monospace,
  * ursa in bold serif; courier CIDs in a circle, ursa CIDs in a rounded square.
  */
-export function symbolLabel(id: SymbolId): { font: GlyphFont; text: string } {
+export const symbolLabel = (id: SymbolId): { font: GlyphFont; text: string } => {
   const colon = id.indexOf(':');
   if (colon < 0) return { font: 'courier', text: '' };
   const family = id.slice(0, colon) === 'ursa' ? 'ursa' : 'courier';
@@ -179,12 +179,14 @@ export interface PixelImage {
   height: number;
 }
 
-function newImage(width: number, height: number): PixelImage {
-  return { data: new Uint8ClampedArray(width * height * 4), width, height };
-}
+const newImage = (width: number, height: number): PixelImage => ({
+  data: new Uint8ClampedArray(width * height * 4),
+  width,
+  height,
+});
 
 /** RGB per symbol (3 bytes) and whether the colour parsed. */
-function colorTable(colors: string[], n: number): { rgb: Uint8Array; ok: Uint8Array } {
+const colorTable = (colors: string[], n: number): { rgb: Uint8Array; ok: Uint8Array } => {
   const rgb = new Uint8Array(n * 3);
   const ok = new Uint8Array(n);
   for (let s = 0; s < n; s++) {
@@ -198,14 +200,14 @@ function colorTable(colors: string[], n: number): { rgb: Uint8Array; ok: Uint8Ar
   return { rgb, ok };
 }
 
-function paintCell(
+const paintCell = (
   data: Uint8ClampedArray,
   i: number,
   chart: Chart,
   table: { rgb: Uint8Array; ok: Uint8Array },
   p: Progress,
   paper: Rgba,
-): void {
+): void => {
   const s = chart.cells[i];
   const o = i * 4;
   if (p.stitched[i] && table.ok[s]) {
@@ -221,21 +223,21 @@ function paintCell(
 }
 
 /** One opaque pixel per cell: thread colour when stitched, paper otherwise. */
-export function buildOverview(chart: Chart, colors: string[], p: Progress, paper = DEFAULT_THEME.paper): PixelImage {
+export const buildOverview = (chart: Chart, colors: string[], p: Progress, paper = DEFAULT_THEME.paper): PixelImage => {
   const img = newImage(chart.width, chart.height);
   updateOverview(img, chart, colors, p, null, paper);
   return img;
-}
+};
 
 /** Repaints the given cells of an overview (all cells when `cells` is null). */
-export function updateOverview(
+export const updateOverview = (
   img: PixelImage,
   chart: Chart,
   colors: string[],
   p: Progress,
   cells: readonly number[] | null,
   paper = DEFAULT_THEME.paper,
-): void {
+): void => {
   const table = colorTable(colors, chart.symbols.length);
   const bg = parseColor(paper) ?? [255, 255, 255, 255];
   if (cells === null) {
@@ -250,12 +252,12 @@ export function updateOverview(
  * highlight colour on its unstitched cells; `dim` (drawn above everything but
  * the grid) covers the cells of all other symbols.
  */
-export function buildHighlightLayers(
+export const buildHighlightLayers = (
   chart: Chart,
   p: Progress,
   highlight: number,
   theme: Theme,
-): { under: PixelImage; dim: PixelImage } {
+): { under: PixelImage; dim: PixelImage } => {
   const under = newImage(chart.width, chart.height);
   const dim = newImage(chart.width, chart.height);
   const d = parseColor(theme.dim) ?? [255, 255, 255, 179];
@@ -272,14 +274,14 @@ export function buildHighlightLayers(
   return { under, dim };
 }
 
-function updateUnder(
+const updateUnder = (
   under: PixelImage,
   chart: Chart,
   p: Progress,
   highlight: number,
   theme: Theme,
   cells: readonly number[] | null,
-): void {
+): void => {
   const h = parseColor(theme.highlight) ?? [253, 224, 71, 255];
   const paint = (i: number) => {
     const o = i * 4;
@@ -294,7 +296,7 @@ function updateUnder(
 }
 
 /** Cells whose stitched flag differs between two progress snapshots of one chart. */
-function changedCells(a: Progress, b: Progress): number[] {
+const changedCells = (a: Progress, b: Progress): number[] => {
   const out: number[] = [];
   const x = a.stitched;
   const y = b.stitched;
@@ -317,15 +319,15 @@ interface Layer {
 
 // A DOM canvas when there is a document: in Chrome it measured faster as a
 // drawImage source than OffscreenCanvas. OffscreenCanvas is the worker fallback.
-function makeCanvas(w: number, h: number): AnyCanvas {
+const makeCanvas = (w: number, h: number): AnyCanvas => {
   if (typeof document === 'undefined') return new OffscreenCanvas(w, h);
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   return c;
-}
+};
 
-function makeLayer(img: PixelImage): Layer {
+const makeLayer = (img: PixelImage): Layer => {
   const canvas = makeCanvas(img.width, img.height);
   const ctx = canvas.getContext('2d') as AnyContext | null;
   if (!ctx) throw new Error('2d canvas context unavailable');
@@ -333,10 +335,10 @@ function makeLayer(img: PixelImage): Layer {
   const data = new ImageData(img.data, img.width, img.height);
   ctx.putImageData(data, 0, 0);
   return { img, canvas, ctx, data };
-}
+};
 
 /** Pushes the bounding box of `cells` from the pixel buffer to the layer's canvas. */
-function flushCells(layer: Layer, cells: readonly number[], width: number): void {
+const flushCells = (layer: Layer, cells: readonly number[], width: number): void => {
   if (cells.length === 0) return;
   let c0 = Infinity;
   let r0 = Infinity;
@@ -373,13 +375,13 @@ export const STITCHED_INK_LIGHT = 'rgba(0, 0, 0, 0.78)';
 export const STITCHED_INK_DARK = 'rgba(255, 255, 255, 0.88)';
 
 /** Ink colour for a cell's symbol: theme ink when unstitched, contrasting on stitched fill. */
-export function cellSymbolInk(stitched: boolean, lightThread: boolean, themeInk: string): string {
+export const cellSymbolInk = (stitched: boolean, lightThread: boolean, themeInk: string): string => {
   if (!stitched) return themeInk;
   return lightThread ? STITCHED_INK_LIGHT : STITCHED_INK_DARK;
-}
+};
 
 /** True when a thread colour is too close to the paper background to tell apart by fill alone. */
-export function isNearPaper(color: string, paper: string): boolean {
+export const isNearPaper = (color: string, paper: string): boolean => {
   const a = parseColor(color);
   const b = parseColor(paper);
   if (!a || !b) return false;
@@ -387,9 +389,9 @@ export function isNearPaper(color: string, paper: string): boolean {
   const dg = a[1] - b[1];
   const db = a[2] - b[2];
   return dr * dr + dg * dg + db * db < 50 * 50;
-}
+};
 
-export function buildGlyphs(chart: Chart, colors: string[], paper = DEFAULT_THEME.paper): Glyphs {
+export const buildGlyphs = (chart: Chart, colors: string[], paper = DEFAULT_THEME.paper): Glyphs => {
   const n = chart.symbols.length;
   const font = new Uint8Array(n);
   const text: string[] = new Array<string>(n);
@@ -427,7 +429,7 @@ export interface RenderCache {
  * glyph table. When only the progress changed it repaints just the cells that
  * differ from the previous snapshot.
  */
-export function createRenderCache(): RenderCache {
+export const createRenderCache = (): RenderCache => {
   let chart: Chart | null = null;
   let colors: string[] | null = null;
   let paper = '';
@@ -441,7 +443,7 @@ export function createRenderCache(): RenderCache {
   let under: Layer | null = null;
   let dim: Layer | null = null;
 
-  function sync(s: RenderState, theme: Theme) {
+  const sync = (s: RenderState, theme: Theme) => {
     const sameBase = s.chart === chart && s.colors === colors && theme.paper === paper;
     if (!sameBase || !overview || !progress) {
       overview = makeLayer(buildOverview(s.chart, s.colors, s.progress, theme.paper));
@@ -484,10 +486,10 @@ export function createRenderCache(): RenderCache {
   }
 
   let fontsMemo: SymbolFonts | null = null;
-  function fonts(S: number): SymbolFonts {
+  const fonts = (S: number): SymbolFonts => {
     if (!fontsMemo || fontsMemo.S !== S) fontsMemo = symbolFonts(S);
     return fontsMemo;
-  }
+  };
 
   return { sync, fonts };
 }
@@ -504,7 +506,7 @@ export const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
  * viewW*dpr x viewH*dpr. Layers: surround, stitched fills (overview bitmap),
  * highlight background, near-paper corner marks, symbols, dimming, grid, guides, selection.
  */
-export function drawChart(
+export const drawChart = (
   ctx: CanvasRenderingContext2D,
   s: RenderState,
   viewW: number,
@@ -512,7 +514,7 @@ export function drawChart(
   dpr: number,
   theme: Theme = DEFAULT_THEME,
   cache: RenderCache = createRenderCache(),
-): void {
+): void => {
   if (s.pending) s = { ...s, progress: withPending(s.progress, s.pending) };
   const { chart, viewport: v } = s;
   const W = Math.round(viewW * dpr);
@@ -554,7 +556,7 @@ export function drawChart(
  * Subtle top-right corner triangle on stitched cells whose thread colour blends
  * into the paper background (e.g. DMC BLANC in light theme or 310 in dark theme).
  */
-function drawNearPaperMarks(
+const drawNearPaperMarks = (
   ctx: CanvasRenderingContext2D,
   s: RenderState,
   g: Glyphs,
@@ -565,7 +567,7 @@ function drawNearPaperMarks(
   S: number,
   ox: number,
   oy: number,
-): void {
+): void => {
   const { cells, width } = s.chart;
   const stitched = s.progress.stitched;
   let onLight: Path2D | null = null;
@@ -605,20 +607,18 @@ export interface SymbolFonts {
   cid: [string, string, string];
 }
 
-export function symbolFonts(S: number): SymbolFonts {
-  return {
-    S,
-    courier: `${Math.round(S * 0.78)}px ${MONO}`,
-    ursa: `bold ${Math.round(S * 0.72)}px ${SERIF}`,
-    cid: [
-      `bold ${Math.round(S * 0.42)}px ${SANS}`,
-      `bold ${Math.round(S * 0.3)}px ${SANS}`,
-      `bold ${Math.round(S * 0.23)}px ${SANS}`,
-    ],
-  };
-}
+export const symbolFonts = (S: number): SymbolFonts => ({
+  S,
+  courier: `${Math.round(S * 0.78)}px ${MONO}`,
+  ursa: `bold ${Math.round(S * 0.72)}px ${SERIF}`,
+  cid: [
+    `bold ${Math.round(S * 0.42)}px ${SANS}`,
+    `bold ${Math.round(S * 0.3)}px ${SANS}`,
+    `bold ${Math.round(S * 0.23)}px ${SANS}`,
+  ],
+});
 
-export function drawSymbols(
+export const drawSymbols = (
   ctx: CanvasRenderingContext2D,
   s: RenderState,
   g: Glyphs,
@@ -631,7 +631,7 @@ export function drawSymbols(
   S: number,
   ox: number,
   oy: number,
-): void {
+): void => {
   const { cells, width } = s.chart;
   const stitched = s.progress.stitched;
   const half = S / 2;
@@ -686,7 +686,7 @@ export function drawSymbols(
   }
 }
 
-function drawGrid(
+const drawGrid = (
   ctx: CanvasRenderingContext2D,
   s: RenderState,
   theme: Theme,
@@ -700,7 +700,7 @@ function drawGrid(
   W: number,
   H: number,
   dpr: number,
-): void {
+): void => {
   const { width, height } = s.chart;
   const left = Math.max(0, ox);
   const right = Math.min(W, ox + width * S);
@@ -742,12 +742,12 @@ function drawGrid(
  * - even: the two cells straddling the exact midpoint (`axis = cells / 2`);
  * - odd: the single middle cell (`axis = null`, framed along both its edges).
  */
-export function centerBand(cells: number): { start: number; span: number; axis: number | null } {
+export const centerBand = (cells: number): { start: number; span: number; axis: number | null } => {
   if (cells % 2 === 0) return { start: cells / 2 - 1, span: 2, axis: cells / 2 };
   return { start: (cells - 1) / 2, span: 1, axis: null };
-}
+};
 
-function drawCenter(
+const drawCenter = (
   ctx: CanvasRenderingContext2D,
   s: RenderState,
   theme: Theme,
@@ -755,7 +755,7 @@ function drawCenter(
   ox: number,
   oy: number,
   dpr: number,
-): void {
+): void => {
   const { width, height } = s.chart;
   if (width <= 0 || height <= 0) return;
   const cx = centerBand(width);
@@ -786,7 +786,7 @@ function drawCenter(
   ctx.stroke();
 }
 
-function drawGuides(
+const drawGuides = (
   ctx: CanvasRenderingContext2D,
   s: RenderState,
   theme: Theme,
@@ -794,7 +794,7 @@ function drawGuides(
   ox: number,
   oy: number,
   dpr: number,
-): void {
+): void => {
   const sel = s.selected;
   if (!sel) return;
   const { width, height } = s.chart;
@@ -816,16 +816,15 @@ function drawGuides(
 const RULER_STEPS = [10, 20, 50, 100, 200, 500];
 
 /** Smallest label step (in cells, a multiple of 10) keeping labels >= minGap CSS px apart. */
-export function rulerLabelStep(scale: number, minGap: number): number {
-  return RULER_STEPS.find((step) => step * scale >= minGap) ?? RULER_STEPS[RULER_STEPS.length - 1];
-}
+export const rulerLabelStep = (scale: number, minGap: number): number =>
+  RULER_STEPS.find((step) => step * scale >= minGap) ?? RULER_STEPS[RULER_STEPS.length - 1];
 
 /**
  * Draws one ruler strip. `axis` 'x' is the top ruler (columns), 'y' the left
  * one (rows). Labels are 1-based like the PDF (10, 20, ...) and centred on
  * their column / row; the selected one is drawn on a mark.
  */
-export function drawRuler(
+export const drawRuler = (
   ctx: CanvasRenderingContext2D,
   axis: 'x' | 'y',
   v: Viewport,
@@ -835,7 +834,7 @@ export function drawRuler(
   dpr: number,
   selected: number | null,
   theme: Theme = DEFAULT_THEME,
-): void {
+): void => {
   const horizontal = axis === 'x';
   const offset = horizontal ? v.x : v.y;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

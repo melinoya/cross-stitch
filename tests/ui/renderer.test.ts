@@ -23,9 +23,14 @@ import {
 } from '../../src/ui/chart/renderer';
 import { cellLine, fitViewport } from '../../src/ui/chart/viewport';
 
-function tiny(width: number, height: number, cells: number[], symbols = ['', 'courier:A', 'ursa:B']): Chart {
-  return { title: 't', width, height, symbols, cells: Uint16Array.from(cells), key: [] };
-}
+const tiny = (width: number, height: number, cells: number[], symbols = ['', 'courier:A', 'ursa:B']): Chart => ({
+  title: 't',
+  width,
+  height,
+  symbols,
+  cells: Uint16Array.from(cells),
+  key: [],
+});
 
 const px = (img: { data: Uint8ClampedArray }, i: number) => [...img.data.slice(i * 4, i * 4 + 4)];
 const paper = () => {

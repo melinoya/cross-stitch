@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { type SwLike, type VisibilityLike, watchPwaUpdates } from '../../src/ui/pwaUpdate';
 
-function makeSw(controller: unknown, update = vi.fn().mockResolvedValue(undefined)) {
+const makeSw = (controller: unknown, update = vi.fn().mockResolvedValue(undefined)) => {
   const listeners = new Set<() => void>();
   const sw: SwLike = {
     controller,
@@ -17,7 +17,7 @@ function makeSw(controller: unknown, update = vi.fn().mockResolvedValue(undefine
   };
 }
 
-function makeDoc(initial: DocumentVisibilityState = 'visible') {
+const makeDoc = (initial: DocumentVisibilityState = 'visible') => {
   let state = initial;
   const listeners = new Set<() => void>();
   const doc: VisibilityLike = {

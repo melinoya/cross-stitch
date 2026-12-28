@@ -22,11 +22,11 @@ export interface VisibilityLike {
  * - Returning to foreground (`visibilityState === 'visible'`): asks the
  *   registration to check for a new service worker.
  */
-export function watchPwaUpdates(
+export const watchPwaUpdates = (
   sw: SwLike | undefined = globalThis.navigator?.serviceWorker,
   doc: VisibilityLike | undefined = globalThis.document,
   reload: () => void = () => globalThis.location.reload(),
-): () => void {
+): (() => void) => {
   if (!sw) return () => {};
   let hadController = Boolean(sw.controller);
   let reloading = false;
