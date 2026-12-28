@@ -7,6 +7,11 @@ const base = process.env.BASE_PATH ?? '/';
 
 export default defineConfig({
   base,
+  resolve: {
+    // pdfjs-dist v6's modern build uses ES2025/2026 APIs (e.g. Math.sumPrecise)
+    // missing in Safari/iPadOS, which silently breaks embedded font parsing.
+    alias: [{ find: /^pdfjs-dist$/, replacement: 'pdfjs-dist/legacy/build/pdf.mjs' }],
+  },
   plugins: [
     react(),
     VitePWA({

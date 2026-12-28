@@ -142,6 +142,7 @@ const ChartView = ({
   const [viewport, setViewport] = useState<Viewport>({ scale: 1, x: 0, y: 0 });
   const [pageView, setPageView] = useState(false);
   const [loadingPages, setLoadingPages] = useState(false);
+  const [loadingGlyphs, setLoadingGlyphs] = useState(false);
   const [filter, setFilter] = useState<KeyFilter>('all');
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -192,7 +193,10 @@ const ChartView = ({
 
   // Automatically extract original PDF glyph paths (and pages) once for older stored charts.
   useEffect(() => {
-    if (!chartRef.current.glyphPaths) void backfillFromPdf();
+    if (!chartRef.current.glyphPaths) {
+      setLoadingGlyphs(true);
+      void backfillFromPdf().finally(() => setLoadingGlyphs(false));
+    }
     return () => {
       backfillAbort.current?.abort();
       backfillAbort.current = null;
@@ -389,6 +393,11 @@ const ChartView = ({
       {loadingPages && (
         <div className="banner banner--info" role="status">
           Определяю границы листов…
+        </div>
+      )}
+      {!loadingPages && loadingGlyphs && (
+        <div className="banner banner--info" role="status">
+          Загружаю символы схемы…
         </div>
       )}
 

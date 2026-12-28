@@ -8,7 +8,7 @@
 // message handler to this worker's port and posts a pdf.js 'ready' message to
 // the main thread, so both sides must ignore messages that are not ours
 // (parseInWorker does; pdf.js ignores our messages).
-import 'pdfjs-dist/build/pdf.worker.mjs';
+import 'pdfjs-dist/legacy/build/pdf.worker.mjs';
 import type { ParseResult } from '../types';
 import { parseChartPdf } from './parseChart';
 
