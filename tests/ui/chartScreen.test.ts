@@ -142,22 +142,22 @@ describe('ChartScreen page view', () => {
     expect(lastCanvasState.current?.pageLayout).toBeNull();
   });
 
-  it('backfills pages from the stored PDF when an older chart has no pages', async () => {
+  it('backfills pages and glyphPaths from the stored PDF when an older chart lacks them', async () => {
     const pages = [{ col: 0, row: 0, width: 2, height: 2 }];
+    const glyphPaths = { 'ursa:A': 'M10 10L90 90Z', 'courier:B': 'M20 20L80 80Z' };
     // jsdom's Blob loses its prototype across fake-indexeddb's Node structuredClone;
     // real Blob round-trip is tested in tests/core/storage.test.ts.
     vi.spyOn(storage, 'getPdf').mockResolvedValue(new Blob(['pdf']));
     mockParseInWorker.mockResolvedValue({
       kind: 'chart',
-      chart: { ...tinyOk(), pages },
+      chart: { ...tinyOk(), pages, glyphPaths },
       report: { sheetCount: 1, copiesFound: 1, offLatticeGlyphs: 0 },
     });
-    await open(tinyOk());
-    const btn = screen.getByRole('button', { name: 'Листы' });
-    fireEvent.click(btn);
-    await waitFor(() => expect(btn.getAttribute('aria-pressed')).toBe('true'));
+    const { container } = await open(tinyOk(), 'key');
+    await waitFor(() => expect(container.querySelector('svg.glyph__svg path')?.getAttribute('d')).toBe('M10 10L90 90Z'));
     expect(mockParseInWorker).toHaveBeenCalledTimes(1);
-    expect(lastCanvasState.current?.pageLayout).not.toBeNull();
-    expect((await getChart('c1'))?.chart.pages).toEqual(pages);
+    const saved = await getChart('c1');
+    expect(saved?.chart.pages).toEqual(pages);
+    expect(saved?.chart.glyphPaths).toEqual(glyphPaths);
   });
 });

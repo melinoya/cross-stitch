@@ -8,7 +8,7 @@ import { canUndo, countBySymbol, type Progress } from '../../core/progress';
 import { exportProgress, importProgress, progressFileName } from '../../core/progressFile';
 import { reconcile } from '../../core/reconcile';
 import { deleteChart, getChart, getPdf, loadProgress, type StoredChart, updateChart } from '../../core/storage';
-import type { ChartPage } from '../../core/types';
+import type { Chart } from '../../core/types';
 import { BottomPanel } from '../chart/BottomPanel';
 import { ChartCanvas, type StrokePhase } from '../chart/ChartCanvas';
 import { KeyTable } from '../chart/KeyTable';
@@ -128,7 +128,7 @@ const ChartView = ({
   stored,
   initialProgress,
 }: ChartScreenProps & { stored: StoredChart; initialProgress: Progress }) => {
-  const { chart } = stored;
+  const [chart, setChart] = useState<Chart>(stored.chart);
   const session = useChartSession(chartId, chart, initialProgress);
   const { mode, selected, highlight, progress, stroke } = session.state;
 
@@ -140,7 +140,6 @@ const ChartView = ({
   const { done, total } = useMemo(() => stitchTotals(counts), [counts]);
 
   const [viewport, setViewport] = useState<Viewport>({ scale: 1, x: 0, y: 0 });
-  const [pages, setPages] = useState<ChartPage[] | undefined>(chart.pages);
   const [pageView, setPageView] = useState(false);
   const [loadingPages, setLoadingPages] = useState(false);
   const [filter, setFilter] = useState<KeyFilter>('all');
@@ -150,13 +149,60 @@ const ChartView = ({
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const pkInput = useRef<HTMLInputElement>(null);
-  const pageAbort = useRef<AbortController | null>(null);
+  const backfillAbort = useRef<AbortController | null>(null);
+  const backfillPromise = useRef<Promise<Chart | null> | null>(null);
+  const chartRef = useRef(chart);
+  chartRef.current = chart;
 
-  useEffect(() => () => pageAbort.current?.abort(), []);
+  const backfillFromPdf = (): Promise<Chart | null> => {
+    if (backfillPromise.current) return backfillPromise.current;
+    const ac = new AbortController();
+    backfillAbort.current = ac;
+    const run = (async (): Promise<Chart | null> => {
+      try {
+        const pdf = await getPdf(chartId);
+        if (ac.signal.aborted || !pdf || typeof pdf.arrayBuffer !== 'function') return null;
+        const parsed = await parseInWorker(await pdf.arrayBuffer(), undefined, ac.signal);
+        if (ac.signal.aborted || parsed.kind !== 'chart') return null;
+        const cur = chartRef.current;
+        const pages = cur.pages ?? parsed.chart.pages;
+        const glyphPaths = cur.glyphPaths ?? parsed.chart.glyphPaths;
+        if (pages === cur.pages && glyphPaths === cur.glyphPaths) return cur;
+        const next: Chart = {
+          ...cur,
+          ...(pages ? { pages } : {}),
+          ...(glyphPaths ? { glyphPaths } : {}),
+        };
+        await updateChart({ ...stored, chart: next }).catch(() => {});
+        if (ac.signal.aborted) return null;
+        setChart(next);
+        return next;
+      } catch {
+        return null;
+      } finally {
+        if (backfillAbort.current === ac) {
+          backfillPromise.current = null;
+          backfillAbort.current = null;
+        }
+      }
+    })();
+    backfillPromise.current = run;
+    return run;
+  };
+
+  // Automatically extract original PDF glyph paths (and pages) once for older stored charts.
+  useEffect(() => {
+    if (!chartRef.current.glyphPaths) void backfillFromPdf();
+    return () => {
+      backfillAbort.current?.abort();
+      backfillAbort.current = null;
+      backfillPromise.current = null;
+    };
+  }, [chartId]);
 
   const pageLayout = useMemo(
-    () => (pageView && pages && pages.length > 0 ? buildPageLayout({ ...chart, pages }) : null),
-    [pageView, pages, chart],
+    () => (pageView && chart.pages && chart.pages.length > 0 ? buildPageLayout(chart) : null),
+    [pageView, chart],
   );
 
   const togglePageView = async () => {
@@ -164,37 +210,20 @@ const ChartView = ({
       setPageView(false);
       return;
     }
-    if (pages && pages.length > 0) {
+    if (chart.pages && chart.pages.length > 0) {
       setPageView(true);
       return;
     }
-    const ac = new AbortController();
-    pageAbort.current?.abort();
-    pageAbort.current = ac;
     setLoadingPages(true);
     try {
-      const pdf = await getPdf(chartId);
-      if (ac.signal.aborted) return;
-      if (!pdf) {
+      const updated = await backfillFromPdf();
+      if (updated?.pages && updated.pages.length > 0) {
+        setPageView(true);
+      } else if (!backfillAbort.current?.signal.aborted) {
         setNotice({ kind: 'error', text: 'Не удалось определить границы листов' });
-        return;
       }
-      const parsed = await parseInWorker(await pdf.arrayBuffer(), undefined, ac.signal);
-      if (ac.signal.aborted) return;
-      if (parsed.kind !== 'chart' || !parsed.chart.pages || parsed.chart.pages.length === 0) {
-        setNotice({ kind: 'error', text: 'Не удалось определить границы листов' });
-        return;
-      }
-      const found = parsed.chart.pages;
-      await updateChart({ ...stored, chart: { ...chart, pages: found } }).catch(() => {});
-      if (ac.signal.aborted) return;
-      setPages(found);
-      setPageView(true);
-    } catch {
-      if (!ac.signal.aborted) setNotice({ kind: 'error', text: 'Не удалось определить границы листов' });
     } finally {
-      if (pageAbort.current === ac) pageAbort.current = null;
-      if (!ac.signal.aborted) setLoadingPages(false);
+      setLoadingPages(false);
     }
   };
 
@@ -398,13 +427,20 @@ const ChartView = ({
         <div className="cs__canvas">
           <ChartCanvas state={renderState} mode={mode} onViewport={setViewport} onTap={onTap} onStroke={onStroke} />
         </div>
-        {highlightRow && <BottomPanel row={highlightRow} onReset={session.clearSelection} />}
+        {highlightRow && (
+          <BottomPanel
+            row={highlightRow}
+            glyphPath={chart.glyphPaths?.[highlightRow.symbol]}
+            onReset={session.clearSelection}
+          />
+        )}
       </section>
 
       {tab === 'key' && (
         <section className="cs__key">
           <KeyTable
             rows={rows}
+            glyphPaths={chart.glyphPaths}
             filter={filter}
             onFilter={setFilter}
             onEditKey={onEditKey}

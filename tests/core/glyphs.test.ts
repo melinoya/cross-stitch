@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { hasImages } from '../../src/core/pdf/glyphs';
+import { drawOpsToSvgPath, hasImages } from '../../src/core/pdf/glyphs';
 import { glyphsOf, hasFixture, loadFixture } from '../helpers/loadPdf';
 
 /** Sorted cluster centres of values that lie within `tol` of each other. */
-function clusters(values: number[], tol = 1): number[] {
+const clusters = (values: number[], tol = 1): number[] => {
   const sorted = [...values].sort((a, b) => a - b);
   const out: number[][] = [];
   for (const v of sorted) {
@@ -12,11 +12,30 @@ function clusters(values: number[], tol = 1): number[] {
     else out.push([v]);
   }
   return out.map((c) => c.reduce((s, v) => s + v, 0) / c.length);
-}
+};
 
-function diffs(xs: number[]): number[] {
-  return xs.slice(1).map((v, i) => v - xs[i]);
-}
+const diffs = (xs: number[]): number[] => xs.slice(1).map((v, i) => v - xs[i]);
+
+describe('drawOpsToSvgPath', () => {
+  it('returns empty string for missing or empty DrawOPS', () => {
+    expect(drawOpsToSvgPath(null)).toBe('');
+    expect(drawOpsToSvgPath([])).toBe('');
+  });
+
+  it('converts DrawOPS to centred, Y-flipped SVG commands in a 0..100 box', () => {
+    // Square from (0,0) to (0.78,0.78) in PDF font coords (y up):
+    // top (y=0.78) maps to SVG y=12, bottom (y=0) maps to SVG y=88.
+    const ops = [0, 0, 0.78, 1, 0.78, 0.78, 3, 0.78, 0, 0, 0, 4];
+    expect(drawOpsToSvgPath(ops)).toBe('M12 12L88 12Q88 88 12 88Z');
+  });
+
+  it('keeps small glyphs proportional instead of blowing them up', () => {
+    // Small dot 0.1x0.1 should span ~9.7 units around centre 50, not 76 units.
+    const ops = [0, 0, 0, 1, 0.1, 0.1, 4];
+    const svg = drawOpsToSvgPath(ops);
+    expect(svg).toBe('M45.1 54.9L54.9 45.1Z');
+  });
+});
 
 describe.skipIf(!hasFixture('what-dwells.pdf', 'stained-glass-dragon.pdf'))('extractGlyphs', () => {
   it('What Dwells p.51: symbols are 6.8pt, both families present', async () => {

@@ -2,7 +2,7 @@
 // Runs in the browser (main thread or Web Worker) and in Node; no DOM or canvas needed.
 import { OPS, type PDFPageProxy } from 'pdfjs-dist';
 import { fontFamily } from '../fontFamily';
-import type { FontFamily } from '../types';
+import { type FontFamily, type SymbolId, symbolId } from '../types';
 
 export interface PageGlyph {
   fontName: string; // PDF BaseFont, e.g. 'ECJNIK+Ursasoftware'
@@ -26,25 +26,25 @@ type Matrix = [number, number, number, number, number, number];
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
 
 /** Product A·B in PDF row-vector convention: apply A, then B. */
-function mul(a: readonly number[], b: readonly number[]): Matrix {
-  return [
-    a[0] * b[0] + a[1] * b[2],
-    a[0] * b[1] + a[1] * b[3],
-    a[2] * b[0] + a[3] * b[2],
-    a[2] * b[1] + a[3] * b[3],
-    a[4] * b[0] + a[5] * b[2] + b[4],
-    a[4] * b[1] + a[5] * b[3] + b[5],
-  ];
-}
+const mul = (a: readonly number[], b: readonly number[]): Matrix => [
+  a[0] * b[0] + a[1] * b[2],
+  a[0] * b[1] + a[1] * b[3],
+  a[2] * b[0] + a[3] * b[2],
+  a[2] * b[1] + a[3] * b[3],
+  a[4] * b[0] + a[5] * b[2] + b[4],
+  a[4] * b[1] + a[5] * b[3] + b[5],
+];
 
 interface PdfGlyph {
   unicode: string;
   originalCharCode: number;
   width: number;
+  fontChar?: string;
 }
 
 interface PdfFont {
   name?: string;
+  loadedName?: string;
   fontMatrix?: number[];
 }
 
@@ -61,9 +61,84 @@ interface GraphicsState {
 
 interface FontInfo {
   name: string;
+  loadedName: string;
   family: FontFamily | null;
   widthScale: number; // glyph width units -> em
 }
+
+// pdf.js internal DrawOPS enum (from pdfjs-dist makePathFromDrawOPS).
+const DRAW_MOVE_TO = 0;
+const DRAW_LINE_TO = 1;
+const DRAW_CURVE_TO = 2;
+const DRAW_QUAD_TO = 3;
+const DRAW_CLOSE = 4;
+
+// Reference em-box span used when scaling glyphs into a 0..100 cell box:
+// keeps small glyphs (dots, dashes) at their natural relative size while
+// fitting full-size icons comfortably inside [12..88].
+const GLYPH_REF_SPAN = 0.78;
+const GLYPH_TARGET_SPAN = 76;
+
+const round1 = (n: number): number => Math.round(n * 10) / 10;
+
+/**
+ * Converts a pdf.js glyph DrawOPS numeric array (font space, y up) into an
+ * SVG path `d` string centred in a 0..100 × 0..100 cell box (y down).
+ */
+export const drawOpsToSvgPath = (ops: ArrayLike<number> | null | undefined): string => {
+  if (!ops || ops.length === 0) return '';
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < ops.length; ) {
+    const op = ops[i++];
+    const coords = op === DRAW_MOVE_TO || op === DRAW_LINE_TO ? 2 : op === DRAW_QUAD_TO ? 4 : op === DRAW_CURVE_TO ? 6 : 0;
+    if (i + coords > ops.length) break;
+    for (let k = 0; k < coords; k += 2) {
+      const gx = ops[i + k];
+      const gy = ops[i + k + 1];
+      if (gx < minX) minX = gx;
+      if (gx > maxX) maxX = gx;
+      if (gy < minY) minY = gy;
+      if (gy > maxY) maxY = gy;
+    }
+    i += coords;
+  }
+  if (!Number.isFinite(minX)) return '';
+
+  const span = Math.max(maxX - minX, maxY - minY, GLYPH_REF_SPAN);
+  const scale = GLYPH_TARGET_SPAN / span;
+  const midX = (minX + maxX) / 2;
+  const midY = (minY + maxY) / 2;
+  const tx = (v: number) => round1(50 + (v - midX) * scale);
+  const ty = (v: number) => round1(50 - (v - midY) * scale);
+
+  const out: string[] = [];
+  for (let i = 0; i < ops.length; ) {
+    const op = ops[i++];
+    if (op === DRAW_MOVE_TO && i + 2 <= ops.length) {
+      out.push(`M${tx(ops[i])} ${ty(ops[i + 1])}`);
+      i += 2;
+    } else if (op === DRAW_LINE_TO && i + 2 <= ops.length) {
+      out.push(`L${tx(ops[i])} ${ty(ops[i + 1])}`);
+      i += 2;
+    } else if (op === DRAW_CURVE_TO && i + 6 <= ops.length) {
+      out.push(
+        `C${tx(ops[i])} ${ty(ops[i + 1])} ${tx(ops[i + 2])} ${ty(ops[i + 3])} ${tx(ops[i + 4])} ${ty(ops[i + 5])}`,
+      );
+      i += 6;
+    } else if (op === DRAW_QUAD_TO && i + 4 <= ops.length) {
+      out.push(`Q${tx(ops[i])} ${ty(ops[i + 1])} ${tx(ops[i + 2])} ${ty(ops[i + 3])}`);
+      i += 4;
+    } else if (op === DRAW_CLOSE) {
+      out.push('Z');
+    } else {
+      break;
+    }
+  }
+  return out.join('');
+};
 
 // Glyph centre convention.
 // MacStitch/WinStitch place every symbol so that its em square (left edge to
@@ -85,13 +160,20 @@ const IMAGE_OPS: ReadonlySet<number> = new Set([
   OPS.paintSolidColorImageMask,
 ]);
 
-export async function hasImages(page: PDFPageProxy): Promise<boolean> {
+export const hasImages = async (page: PDFPageProxy): Promise<boolean> => {
   const { fnArray } = await page.getOperatorList();
   return fnArray.some((fn) => IMAGE_OPS.has(fn));
-}
+};
 
-/** All non-space glyphs of the page in content-stream order, with glyph centres. */
-export async function extractGlyphs(page: PDFPageProxy): Promise<PageGlyph[]> {
+/**
+ * All non-space glyphs of the page in content-stream order, with glyph centres.
+ * When `glyphPaths` is provided, also populates normalized SVG `d` paths (0..100
+ * cell box) for any symbol glyph not yet recorded.
+ */
+export const extractGlyphs = async (
+  page: PDFPageProxy,
+  glyphPaths?: Map<SymbolId, string>,
+): Promise<PageGlyph[]> => {
   const { fnArray, argsArray } = await page.getOperatorList();
   const viewport = page.getViewport({ scale: 1 }).transform as Matrix;
 
@@ -105,6 +187,7 @@ export async function extractGlyphs(page: PDFPageProxy): Promise<PageGlyph[]> {
       }
       info = {
         name: font.name,
+        loadedName: font.loadedName ?? ref,
         family: fontFamily(font.name),
         widthScale: (font.fontMatrix ?? [0.001])[0],
       };
@@ -212,6 +295,17 @@ export async function extractGlyphs(page: PDFPageProxy): Promise<PageGlyph[]> {
           const isSpace = item.unicode === ' ';
           const blank = item.unicode.trim() === '' && font.family !== 'ursa';
           if (!blank) {
+            if (glyphPaths && font.family && item.fontChar) {
+              const id = symbolId(font.family, item.unicode, item.originalCharCode);
+              if (!glyphPaths.has(id)) {
+                const pathObjId = `${font.loadedName}_path_${item.fontChar}`;
+                if (page.commonObjs.has(pathObjId)) {
+                  const raw = page.commonObjs.get(pathObjId) as { path?: ArrayLike<number> } | undefined;
+                  const svg = drawOpsToSvgPath(raw?.path);
+                  if (svg) glyphPaths.set(id, svg);
+                }
+              }
+            }
             const cx = x + (run + (symbol ? fontSize : advance) / 2) * hScale;
             out.push({
               fontName: font.name,

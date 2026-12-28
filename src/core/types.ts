@@ -27,6 +27,8 @@ export interface Chart {
   key: KeyEntry[];
   /** PDF sheet rectangles in reading order (undefined for charts saved before page view). */
   pages?: ChartPage[];
+  /** Original PDF glyph outlines as SVG `d` paths in a 0..100 cell box (keyed by SymbolId). */
+  glyphPaths?: Record<SymbolId, string>;
 }
 
 export interface ParseReport {

@@ -28,7 +28,7 @@ export type KeyEditProps =
     }
   | { mode: 'existing'; chartId: string; onDone(): void; onCancel(): void };
 
-export function KeyEdit(props: KeyEditProps) {
+export const KeyEdit = (props: KeyEditProps) => {
   if (props.mode === 'new') {
     return (
       <KeyEditor
@@ -42,7 +42,7 @@ export function KeyEdit(props: KeyEditProps) {
   return <ExistingKeyEdit chartId={props.chartId} onDone={props.onDone} onCancel={props.onCancel} />;
 }
 
-function ExistingKeyEdit({ chartId, onDone, onCancel }: { chartId: string; onDone(): void; onCancel(): void }) {
+const ExistingKeyEdit = ({ chartId, onDone, onCancel }: { chartId: string; onDone(): void; onCancel(): void }) => {
   const [stored, setStored] = useState<StoredChart | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -73,16 +73,14 @@ function ExistingKeyEdit({ chartId, onDone, onCancel }: { chartId: string; onDon
   );
 }
 
-function Message({ text, onBack }: { text: string; onBack(): void }) {
-  return (
-    <div className="screen-msg">
-      <p>{text}</p>
-      <button type="button" className="btn" onClick={onBack}>
-        Назад
-      </button>
-    </div>
-  );
-}
+const Message = ({ text, onBack }: { text: string; onBack(): void }) => (
+  <div className="screen-msg">
+    <p>{text}</p>
+    <button type="button" className="btn" onClick={onBack}>
+      Назад
+    </button>
+  </div>
+);
 
 interface KeyEditorProps {
   initial: Chart;
@@ -91,7 +89,7 @@ interface KeyEditorProps {
   onCancel(): void;
 }
 
-function KeyEditor({ initial, report, onSave, onCancel }: KeyEditorProps) {
+const KeyEditor = ({ initial, report, onSave, onCancel }: KeyEditorProps) => {
   const [chart, setChart] = useState(initial);
   /** Which editor is open: `issue:<n>` or `row:<n>`. */
   const [open, setOpen] = useState<string | null>(null);
@@ -184,7 +182,7 @@ function KeyEditor({ initial, report, onSave, onCancel }: KeyEditorProps) {
                 return (
                   <li key={`${issue.kind}:${symbol}:${n}`} className={`ke__issue${needsAction(issue) ? '' : ' ke__issue--info'}`}>
                     <div className="ke__row">
-                      <SymbolGlyph id={symbol} />
+                      <SymbolGlyph id={symbol} path={chart.glyphPaths?.[symbol]} />
                       <Swatch color={entry ? dmcColor(entry.code) : null} />
                       <p className="ke__text">{issueText(issue, cellCounts.get(symbol) ?? 0)}</p>
                       {needsAction(issue) && open !== id && (
@@ -210,7 +208,7 @@ function KeyEditor({ initial, report, onSave, onCancel }: KeyEditorProps) {
               return (
                 <li key={`${entry.symbol}:${n}`} className={`ke__entry${disputed.has(entry.symbol) ? ' ke__entry--disputed' : ''}`}>
                   <div className="ke__row">
-                    <SymbolGlyph id={entry.symbol} />
+                    <SymbolGlyph id={entry.symbol} path={chart.glyphPaths?.[entry.symbol]} />
                     <Swatch color={dmcColor(entry.code)} />
                     <p className="ke__text">
                       <span className="ke__code">{entry.code}</span> {displayName(entry)}
@@ -242,7 +240,7 @@ interface EntryEditorProps {
   onCancel(): void;
 }
 
-function EntryEditor({ initialCode, initialName, options, onApply, onCancel }: EntryEditorProps) {
+const EntryEditor = ({ initialCode, initialName, options, onApply, onCancel }: EntryEditorProps) => {
   const [code, setCode] = useState(initialCode);
   const [name, setName] = useState(initialName);
   // A name the author typed (or took from the key) survives a code change;
@@ -331,7 +329,7 @@ function EntryEditor({ initialCode, initialName, options, onApply, onCancel }: E
 /** 'key-not-on-chart' is information only. */
 const needsAction = (i: KeyIssue) => i.kind !== 'key-not-on-chart';
 
-function issueText(issue: KeyIssue, cells: number): string {
+const issueText = (issue: KeyIssue, cells: number): string => {
   switch (issue.kind) {
     case 'symbol-not-in-key':
       return `Символа нет в ключе, на схеме ${formatCount(issue.cells)} кл. Назначьте ему цвет.`;
@@ -347,14 +345,14 @@ function issueText(issue: KeyIssue, cells: number): string {
 }
 
 /** «1 крестик», «3 крестика», «5 крестиков». */
-function stitches(n: number): string {
+const stitches = (n: number): string => {
   const d = n % 10;
   const dd = n % 100;
   const word = d === 1 && dd !== 11 ? 'крестик' : d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? 'крестика' : 'крестиков';
   return `${formatCount(n)} ${word}`;
-}
+};
 
-function uniqueByCode(key: readonly KeyEntry[]): KeyEntry[] {
+const uniqueByCode = (key: readonly KeyEntry[]): KeyEntry[] => {
   const seen = new Set<string>();
   return key.filter((e) => {
     const k = normalizeDmcCode(e.code);

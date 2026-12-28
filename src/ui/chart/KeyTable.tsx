@@ -1,5 +1,6 @@
 // «Ключ» tab: the key with per-colour progress and three filters. A tap on a
 // row that is on the chart opens «Схема» with that colour highlighted.
+import type { SymbolId } from '../../core/types';
 import { type KeyFilter, type KeyRow, filterRows, formatCount } from './keyRows';
 import { SymbolGlyph } from './SymbolGlyph';
 
@@ -11,6 +12,7 @@ const FILTERS: { id: KeyFilter; label: string }[] = [
 
 export interface KeyTableProps {
   rows: KeyRow[];
+  glyphPaths?: Record<SymbolId, string>;
   filter: KeyFilter;
   onFilter(f: KeyFilter): void;
   /** Symbol index of the picked row. */
@@ -18,7 +20,7 @@ export interface KeyTableProps {
   onEditKey(): void;
 }
 
-export function KeyTable({ rows, filter, onFilter, onPick, onEditKey }: KeyTableProps) {
+export const KeyTable = ({ rows, glyphPaths, filter, onFilter, onPick, onEditKey }: KeyTableProps) => {
   const shown = filterRows(rows, filter);
   return (
     <div className="key">
@@ -59,7 +61,7 @@ export function KeyTable({ rows, filter, onFilter, onPick, onEditKey }: KeyTable
                 disabled={r.index === null}
                 onClick={() => r.index !== null && onPick(r.index)}
               >
-                <SymbolGlyph id={r.symbol} />
+                <SymbolGlyph id={r.symbol} path={glyphPaths?.[r.symbol]} />
                 <Swatch color={r.color} />
                 <span className="key__code">{r.code ?? '-'}</span>
                 <span className="key__name">
@@ -78,12 +80,11 @@ export function KeyTable({ rows, filter, onFilter, onPick, onEditKey }: KeyTable
   );
 }
 
-export function Swatch({ color }: { color: string | null }) {
-  return color ? (
+export const Swatch = ({ color }: { color: string | null }) =>
+  color ? (
     <span className="swatch" style={{ background: color }} />
   ) : (
     <span className="swatch swatch--unknown" title="Цвет неизвестен">
       ?
     </span>
   );
-}

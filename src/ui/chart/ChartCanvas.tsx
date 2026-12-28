@@ -114,7 +114,8 @@ export const ChartCanvas = ({ state, mode, onViewport, onTap, onStroke }: ChartC
   }, [size]);
 
   // ---- initial fit per chart, smooth conversion on pageLayout toggle, re-clamp on resize
-  const fitted = useRef<RenderState['chart'] | null>(null);
+  // Keyed on chart.cells so adding backfilled glyphPaths/pages does not reset pan/zoom.
+  const fitted = useRef<Uint16Array | null>(null);
   const prevLayout = useRef<PageLayout | null>(state.pageLayout ?? null);
   useEffect(() => {
     if (size.w <= 0 || size.h <= 0) return;
@@ -124,8 +125,8 @@ export const ChartCanvas = ({ state, mode, onViewport, onTap, onStroke }: ChartC
     const worldH = layout ? layout.totalH : chart.height;
     const minScale = layout ? PAGE_MIN_SCALE : MIN_SCALE;
 
-    if (fitted.current !== chart) {
-      fitted.current = chart;
+    if (fitted.current !== chart.cells) {
+      fitted.current = chart.cells;
       prevLayout.current = layout;
       emit(fitViewport(size.w, size.h, worldW, worldH, minScale));
       return;
@@ -139,7 +140,7 @@ export const ChartCanvas = ({ state, mode, onViewport, onTap, onStroke }: ChartC
     const v = viewport.current;
     const clamped = clampPan(v, size.w, size.h, worldW, worldH);
     if (clamped !== v) emit(clamped);
-  }, [state.chart, state.pageLayout, size]);
+  }, [state.chart.cells, state.chart.width, state.chart.height, state.pageLayout, size]);
 
   // ---- drawing
   const frame = useRef(0);

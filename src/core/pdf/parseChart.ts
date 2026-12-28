@@ -20,6 +20,7 @@ export interface ChartParts {
   key: KeyEntry[];
   title: string;
   declaredSize: Size | null;
+  glyphPaths?: Record<SymbolId, string>;
 }
 
 /**
@@ -61,7 +62,7 @@ const extractPages = (sheets: readonly Sheet[], minCol: number, minRow: number):
 };
 
 export const assembleChart = (parts: ChartParts): ParseResult => {
-  const { sheets, key, title, declaredSize } = parts;
+  const { sheets, key, title, declaredSize, glyphPaths } = parts;
   let minCol = Infinity;
   let minRow = Infinity;
   let maxCol = -Infinity;
@@ -124,7 +125,16 @@ export const assembleChart = (parts: ChartParts): ParseResult => {
   for (let i = 0; i < grid.length; i++) cells[i] = finalIndex[grid[i]];
 
   const pages = extractPages(sheets, minCol, minRow);
-  const chart: Chart = { title, width, height, symbols, cells, key, pages };
+  const chart: Chart = {
+    title,
+    width,
+    height,
+    symbols,
+    cells,
+    key,
+    pages,
+    ...(glyphPaths && Object.keys(glyphPaths).length > 0 ? { glyphPaths } : {}),
+  };
   return {
     kind: 'chart',
     chart,
@@ -180,6 +190,7 @@ export const parseChartPdf = async (
     const total = doc.numPages;
     const sheets: Sheet[] = [];
     const key: KeyEntry[] = [];
+    const glyphPaths = new Map<SymbolId, string>();
     let title = '';
     let declaredSize: Size | null = null;
     let anySymbols = false;
@@ -188,7 +199,7 @@ export const parseChartPdf = async (
 
     for (let n = 1; n <= total; n++) {
       const page = await doc.getPage(n);
-      const glyphs = await extractGlyphs(page);
+      const glyphs = await extractGlyphs(page, glyphPaths);
       const symbolGlyphs = glyphs.filter((g) => g.family !== null);
       if (symbolGlyphs.length > 0) {
         anySymbols = true;
@@ -222,7 +233,7 @@ export const parseChartPdf = async (
         message: `${FAILED}не удалось прочитать линейки листа на страницах ${unreadPages.join(', ')}`,
       };
     }
-    return assembleChart({ sheets, key, title, declaredSize });
+    return assembleChart({ sheets, key, title, declaredSize, glyphPaths: Object.fromEntries(glyphPaths) });
   } catch (e) {
     const reason = isPageError(e) ? e.message : describeError(e);
     return { kind: 'error', message: FAILED + reason };

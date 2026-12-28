@@ -385,19 +385,25 @@ const flushCells = (layer: Layer, cells: readonly number[], width: number): void
 
 /** Per-symbol draw data, computed once per chart and colour list. */
 export interface Glyphs {
-  /** FONT_CODE of the symbol, NO_GLYPH for index 0 / empty text. */
+  /** FONT_CODE (0..3) for text fallback, VECTOR_GLYPH (4) for PDF outline, NO_GLYPH (255) for empty. */
   font: Uint8Array;
   text: string[];
+  /** SVG `d` path in a 0..100 cell box when extracted from the PDF, else null. */
+  paths: (string | null)[];
   /** CID labels: 0 for 1-2 digits, 1 for 3, 2 for 4 and more (smaller text to fit the frame). */
   textSize: Uint8Array;
   /** 1 when the thread colour is light, so the symbol ink is dark. */
   lightThread: Uint8Array;
   /** 1 when the thread colour is close to the paper background (needs a corner mark). */
   nearPaper: Uint8Array;
+  hasVectors: boolean;
+  hasText: boolean;
 }
 
 const FONT_CODE: Record<GlyphFont, number> = { courier: 0, ursa: 1, 'cid-courier': 2, 'cid-ursa': 3 };
+const VECTOR_GLYPH = 4;
 const NO_GLYPH = 255;
+const SPRITE_SIZE = 96;
 
 export const STITCHED_INK_LIGHT = 'rgba(0, 0, 0, 0.78)';
 export const STITCHED_INK_DARK = 'rgba(255, 255, 255, 0.88)';
@@ -423,13 +429,27 @@ export const buildGlyphs = (chart: Chart, colors: string[], paper = DEFAULT_THEM
   const n = chart.symbols.length;
   const font = new Uint8Array(n);
   const text: string[] = new Array<string>(n);
+  const paths: (string | null)[] = new Array<string | null>(n);
   const lightThread = new Uint8Array(n);
   const nearPaper = new Uint8Array(n);
   const textSize = new Uint8Array(n);
+  let hasVectors = false;
+  let hasText = false;
   for (let s = 0; s < n; s++) {
-    const label = symbolLabel(chart.symbols[s]);
+    const id = chart.symbols[s];
+    const label = symbolLabel(id);
     text[s] = label.text;
-    font[s] = s === 0 || label.text === '' ? NO_GLYPH : FONT_CODE[label.font];
+    const svg = s > 0 ? (chart.glyphPaths?.[id] ?? null) : null;
+    paths[s] = svg;
+    if (svg) {
+      font[s] = VECTOR_GLYPH;
+      hasVectors = true;
+    } else if (s === 0 || label.text === '') {
+      font[s] = NO_GLYPH;
+    } else {
+      font[s] = FONT_CODE[label.font];
+      hasText = true;
+    }
     textSize[s] = label.text.length <= 2 ? 0 : label.text.length === 3 ? 1 : 2;
     const col = colors[s] ?? '';
     const c = parseColor(col);
@@ -437,8 +457,51 @@ export const buildGlyphs = (chart: Chart, colors: string[], paper = DEFAULT_THEM
     lightThread[s] = c && 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 140 ? 1 : 0;
     nearPaper[s] = s > 0 && isNearPaper(col, paper) ? 1 : 0;
   }
-  return { font, text, textSize, lightThread, nearPaper };
+  return { font, text, paths, textSize, lightThread, nearPaper, hasVectors, hasText };
+};
+
+export interface GlyphSpriteCache {
+  get(sym: number, inkIdx: number, inkColor: string, path: string): CanvasImageSource | null;
 }
+
+const createSpriteCache = (): { forTheme(chart: Chart, themeInk: string): GlyphSpriteCache } => {
+  let lastChart: Chart | null = null;
+  let lastInk = '';
+  let map = new Map<number, CanvasImageSource | null>();
+
+  const get = (sym: number, inkIdx: number, inkColor: string, path: string): CanvasImageSource | null => {
+    const key = sym * 3 + inkIdx;
+    const cached = map.get(key);
+    if (cached !== undefined) return cached;
+    if (typeof Path2D === 'undefined') {
+      map.set(key, null);
+      return null;
+    }
+    const canvas = makeCanvas(SPRITE_SIZE, SPRITE_SIZE);
+    const ctx = canvas.getContext('2d') as AnyContext | null;
+    if (!ctx) {
+      map.set(key, null);
+      return null;
+    }
+    const scale = SPRITE_SIZE / 100;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.fillStyle = inkColor;
+    ctx.fill(new Path2D(path));
+    map.set(key, canvas);
+    return canvas;
+  };
+
+  return {
+    forTheme: (chart, themeInk) => {
+      if (chart !== lastChart || themeInk !== lastInk) {
+        lastChart = chart;
+        lastInk = themeInk;
+        map = new Map();
+      }
+      return { get };
+    },
+  };
+};
 
 export interface RenderCache {
   /** Font strings for a cell size in device px, rebuilt only when it changes. */
@@ -449,6 +512,7 @@ export interface RenderCache {
     under: CanvasImageSource | null;
     dim: CanvasImageSource | null;
     glyphs: Glyphs;
+    sprites: GlyphSpriteCache;
     pageCounts: readonly PageCount[] | null;
   };
 }
@@ -477,6 +541,7 @@ export const createRenderCache = (): RenderCache => {
   let countLayout: PageLayout | null = null;
   let countHighlight: number | null = null;
   let pageCounts: PageCount[] | null = null;
+  const spriteCache = createSpriteCache();
 
   const sync = (s: RenderState, theme: Theme) => {
     const sameBase = s.chart === chart && s.colors === colors && theme.paper === paper;
@@ -535,6 +600,7 @@ export const createRenderCache = (): RenderCache => {
       under: under ? under.canvas : null,
       dim: dim ? dim.canvas : null,
       glyphs: glyphs!,
+      sprites: spriteCache.forTheme(s.chart, theme.ink),
       pageCounts,
     };
   };
@@ -601,7 +667,9 @@ export const drawChart = (
   const level = levelOfDetail(v.scale);
   if (level !== 'overview') {
     drawNearPaperMarks(ctx, s, layers.glyphs, c0, r0, c1, r1, S, ox, oy);
-    if (level === 'symbols') drawSymbols(ctx, s, layers.glyphs, cache.fonts(S), theme, c0, r0, c1, r1, S, ox, oy);
+    if (level === 'symbols') {
+      drawSymbols(ctx, s, layers.glyphs, cache.fonts(S), theme, c0, r0, c1, r1, S, ox, oy, layers.sprites);
+    }
   }
 
   if (layers.dim) ctx.drawImage(layers.dim, c0, r0, cw, ch, bx, by, cw * S, ch * S);
@@ -654,7 +722,9 @@ const drawPagedChart = (
       if (layers.under) ctx.drawImage(layers.under, pc0, pr0, pcw, pch, bx, by, pcw * S, pch * S);
       if (level !== 'overview') {
         drawNearPaperMarks(ctx, s, layers.glyphs, pc0, pr0, pc1, pr1, S, pOx, pOy);
-        if (level === 'symbols') drawSymbols(ctx, s, layers.glyphs, cache.fonts(S), theme, pc0, pr0, pc1, pr1, S, pOx, pOy);
+        if (level === 'symbols') {
+          drawSymbols(ctx, s, layers.glyphs, cache.fonts(S), theme, pc0, pr0, pc1, pr1, S, pOx, pOy, layers.sprites);
+        }
       }
       if (layers.dim) ctx.drawImage(layers.dim, pc0, pr0, pcw, pch, bx, by, pcw * S, pch * S);
       drawPageGrid(ctx, p, s.viewport.scale, theme, pc0, pr0, pc1, pr1, S, pOx, pOy, W, H, dpr);
@@ -969,12 +1039,35 @@ export const drawSymbols = (
   S: number,
   ox: number,
   oy: number,
+  sprites?: GlyphSpriteCache,
 ): void => {
   const { cells, width } = s.chart;
   const stitched = s.progress.stitched;
+  const inks = [theme.ink, STITCHED_INK_LIGHT, STITCHED_INK_DARK] as const;
+
+  if (g.hasVectors && sprites) {
+    ctx.imageSmoothingEnabled = true;
+    for (let r = r0; r <= r1; r++) {
+      const y = oy + r * S;
+      const base = r * width;
+      for (let c = c0; c <= c1; c++) {
+        const i = base + c;
+        const sym = cells[i];
+        if (g.font[sym] !== VECTOR_GLYPH) continue;
+        const path = g.paths[sym];
+        if (!path) continue;
+        const inkIdx = stitched[i] ? (g.lightThread[sym] ? 1 : 2) : 0;
+        const sprite = sprites.get(sym, inkIdx, inks[inkIdx], path);
+        if (sprite) ctx.drawImage(sprite, ox + c * S, y, S, S);
+      }
+    }
+    ctx.imageSmoothingEnabled = false;
+  }
+
+  if (!g.hasText) return;
+
   const half = S / 2;
   const radius = S * 0.4;
-  const inks = [theme.ink, STITCHED_INK_LIGHT, STITCHED_INK_DARK] as const;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   // One pass per font code so ctx.font changes once per pass (CID passes:

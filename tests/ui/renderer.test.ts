@@ -211,6 +211,56 @@ describe('buildGlyphs', () => {
       { text: 'B', ink: STITCHED_INK_LIGHT },
     ]);
   });
+
+  it('draws PDF vector glyph sprites via drawImage when chart.glyphPaths is present', () => {
+    const chart: Chart = {
+      ...tiny(2, 1, [1, 1], ['', 'ursa:K']),
+      glyphPaths: { 'ursa:K': 'M10 10L90 90Z' },
+    };
+    const colors = ['', '#000000'];
+    const progress = applyMarks(createProgress(2), [1], true, 1);
+    const glyphs = buildGlyphs(chart, colors, DEFAULT_THEME.paper);
+    expect(glyphs.hasVectors).toBe(true);
+    expect(glyphs.hasText).toBe(false);
+
+    const calls: { sym: number; ink: string; x: number; y: number }[] = [];
+    const fakeImg = {} as CanvasImageSource;
+    const sprites = {
+      get: (sym: number, _inkIdx: number, ink: string, path: string) => {
+        expect(path).toBe('M10 10L90 90Z');
+        calls.push({ sym, ink, x: -1, y: -1 });
+        return fakeImg;
+      },
+    };
+    const ctx = {
+      imageSmoothingEnabled: false,
+      drawImage: (_img: CanvasImageSource, x: number, y: number) => {
+        calls[calls.length - 1].x = x;
+        calls[calls.length - 1].y = y;
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    drawSymbols(
+      ctx,
+      { chart, colors, progress, viewport: { scale: 20, x: 0, y: 0 }, selected: null, highlight: null },
+      glyphs,
+      symbolFonts(20),
+      DEFAULT_THEME,
+      0,
+      0,
+      1,
+      0,
+      20,
+      0,
+      0,
+      sprites,
+    );
+    expect(calls).toEqual([
+      { sym: 1, ink: DEFAULT_THEME.ink, x: 0, y: 0 },
+      { sym: 1, ink: STITCHED_INK_DARK, x: 20, y: 0 },
+    ]);
+    expect(ctx.imageSmoothingEnabled).toBe(false);
+  });
 });
 
 describe('rulerLabelStep', () => {

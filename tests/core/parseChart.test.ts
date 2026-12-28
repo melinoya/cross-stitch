@@ -37,6 +37,12 @@ describe.skipIf(!hasFixture('what-dwells.pdf'))('What Dwells in the Dark', () =>
     for (const e of chart.key) expect(countSymbol(chart, e.symbol), e.symbol).toBe(e.stitches);
     expect(chart.symbols[0]).toBe('');
     expect(chart.symbols).toHaveLength(100);
+    // Every symbol on the chart (including ursa:cid15) has an extracted PDF vector outline.
+    expect(chart.glyphPaths).toBeDefined();
+    for (const sym of chart.symbols.slice(1)) {
+      expect(chart.glyphPaths![sym], sym).toMatch(/^M/);
+    }
+    expect(chart.glyphPaths!['ursa:cid15']).toMatch(/^M/);
   });
 
   test('title', async () => {
@@ -55,6 +61,10 @@ describe.skipIf(!hasFixture('stained-glass-dragon.pdf'))('Stained Glass Dragon',
     expect(d.chart.title).toBe('Stained Glass Dragon');
     expect(d.chart.pages).toHaveLength(25);
     expect(d.chart.pages!.reduce((sum, p) => sum + p.width * p.height, 0)).toBe(320 * 400);
+    expect(d.chart.glyphPaths).toBeDefined();
+    for (const sym of d.chart.symbols.slice(1)) {
+      expect(d.chart.glyphPaths![sym], sym).toMatch(/^M/);
+    }
   });
 });
 
