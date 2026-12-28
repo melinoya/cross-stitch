@@ -352,29 +352,54 @@ export interface Glyphs {
   text: string[];
   /** CID labels: 0 for 1-2 digits, 1 for 3, 2 for 4 and more (smaller text to fit the frame). */
   textSize: Uint8Array;
-  /** 1 when the thread colour is light, so the cross is drawn dark. */
+  /** 1 when the thread colour is light, so the symbol ink is dark. */
   lightThread: Uint8Array;
+  /** 1 when the thread colour is close to the paper background (needs a corner mark). */
+  nearPaper: Uint8Array;
 }
 
 const FONT_CODE: Record<GlyphFont, number> = { courier: 0, ursa: 1, 'cid-courier': 2, 'cid-ursa': 3 };
 const NO_GLYPH = 255;
 
-export function buildGlyphs(chart: Chart, colors: string[]): Glyphs {
+export const STITCHED_INK_LIGHT = 'rgba(0, 0, 0, 0.78)';
+export const STITCHED_INK_DARK = 'rgba(255, 255, 255, 0.88)';
+
+/** Ink colour for a cell's symbol: theme ink when unstitched, contrasting on stitched fill. */
+export function cellSymbolInk(stitched: boolean, lightThread: boolean, themeInk: string): string {
+  if (!stitched) return themeInk;
+  return lightThread ? STITCHED_INK_LIGHT : STITCHED_INK_DARK;
+}
+
+/** True when a thread colour is too close to the paper background to tell apart by fill alone. */
+export function isNearPaper(color: string, paper: string): boolean {
+  const a = parseColor(color);
+  const b = parseColor(paper);
+  if (!a || !b) return false;
+  const dr = a[0] - b[0];
+  const dg = a[1] - b[1];
+  const db = a[2] - b[2];
+  return dr * dr + dg * dg + db * db < 50 * 50;
+}
+
+export function buildGlyphs(chart: Chart, colors: string[], paper = DEFAULT_THEME.paper): Glyphs {
   const n = chart.symbols.length;
   const font = new Uint8Array(n);
   const text: string[] = new Array<string>(n);
   const lightThread = new Uint8Array(n);
+  const nearPaper = new Uint8Array(n);
   const textSize = new Uint8Array(n);
   for (let s = 0; s < n; s++) {
     const label = symbolLabel(chart.symbols[s]);
     text[s] = label.text;
     font[s] = s === 0 || label.text === '' ? NO_GLYPH : FONT_CODE[label.font];
     textSize[s] = label.text.length <= 2 ? 0 : label.text.length === 3 ? 1 : 2;
-    const c = parseColor(colors[s] ?? '');
+    const col = colors[s] ?? '';
+    const c = parseColor(col);
     // Relative luminance, sRGB approximated.
     lightThread[s] = c && 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 140 ? 1 : 0;
+    nearPaper[s] = s > 0 && isNearPaper(col, paper) ? 1 : 0;
   }
-  return { font, text, textSize, lightThread };
+  return { font, text, textSize, lightThread, nearPaper };
 }
 
 export interface RenderCache {
@@ -412,7 +437,7 @@ export function createRenderCache(): RenderCache {
     const sameBase = s.chart === chart && s.colors === colors && theme.paper === paper;
     if (!sameBase || !overview || !progress) {
       overview = makeLayer(buildOverview(s.chart, s.colors, s.progress, theme.paper));
-      glyphs = buildGlyphs(s.chart, s.colors);
+      glyphs = buildGlyphs(s.chart, s.colors, theme.paper);
       hl = null;
       under = dim = null;
     } else if (s.progress !== progress) {
@@ -469,7 +494,7 @@ export const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 /**
  * Draws the visible part of the chart. Works in device pixels: the canvas is
  * viewW*dpr x viewH*dpr. Layers: surround, stitched fills (overview bitmap),
- * highlight background, crosses, symbols, dimming, grid, guides, selection.
+ * highlight background, near-paper corner marks, symbols, dimming, grid, guides, selection.
  */
 export function drawChart(
   ctx: CanvasRenderingContext2D,
@@ -506,7 +531,7 @@ export function drawChart(
 
   const level = levelOfDetail(v.scale);
   if (level !== 'overview') {
-    drawCrosses(ctx, s, layers.glyphs, c0, r0, c1, r1, S, ox, oy);
+    drawNearPaperMarks(ctx, s, layers.glyphs, c0, r0, c1, r1, S, ox, oy);
     if (level === 'symbols') drawSymbols(ctx, s, layers.glyphs, cache.fonts(S), theme, c0, r0, c1, r1, S, ox, oy);
   }
 
@@ -516,7 +541,11 @@ export function drawChart(
   drawGuides(ctx, s, theme, S, ox, oy, dpr);
 }
 
-function drawCrosses(
+/**
+ * Subtle top-right corner triangle on stitched cells whose thread colour blends
+ * into the paper background (e.g. DMC BLANC in light theme or 310 in dark theme).
+ */
+function drawNearPaperMarks(
   ctx: CanvasRenderingContext2D,
   s: RenderState,
   g: Glyphs,
@@ -530,33 +559,33 @@ function drawCrosses(
 ): void {
   const { cells, width } = s.chart;
   const stitched = s.progress.stitched;
-  const onLight = new Path2D();
-  const onDark = new Path2D();
-  const inset = S * 0.22;
-  const span = S - 2 * inset;
-  let any = false;
+  let onLight: Path2D | null = null;
+  let onDark: Path2D | null = null;
+  const k = S * 0.3;
   for (let r = r0; r <= r1; r++) {
-    const y = oy + r * S + inset;
+    const y = oy + r * S;
     const base = r * width;
     for (let c = c0; c <= c1; c++) {
       const i = base + c;
       if (!stitched[i]) continue;
-      const path = g.lightThread[cells[i]] ? onLight : onDark;
-      const x = ox + c * S + inset;
-      path.moveTo(x, y);
-      path.lineTo(x + span, y + span);
-      path.moveTo(x + span, y);
-      path.lineTo(x, y + span);
-      any = true;
+      const sym = cells[i];
+      if (!g.nearPaper[sym]) continue;
+      const x = ox + c * S + S;
+      const path = g.lightThread[sym] ? (onLight ??= new Path2D()) : (onDark ??= new Path2D());
+      path.moveTo(x - k, y);
+      path.lineTo(x, y);
+      path.lineTo(x, y + k);
+      path.closePath();
     }
   }
-  if (!any) return;
-  ctx.lineWidth = Math.max(1, S * 0.09);
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
-  ctx.stroke(onLight);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
-  ctx.stroke(onDark);
+  if (onLight) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.fill(onLight);
+  }
+  if (onDark) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.fill(onDark);
+  }
 }
 
 /** ctx.font strings for one cell size: courier, ursa, and CID text by textSize. */
@@ -580,7 +609,7 @@ export function symbolFonts(S: number): SymbolFonts {
   };
 }
 
-function drawSymbols(
+export function drawSymbols(
   ctx: CanvasRenderingContext2D,
   s: RenderState,
   g: Glyphs,
@@ -598,40 +627,52 @@ function drawSymbols(
   const stitched = s.progress.stitched;
   const half = S / 2;
   const radius = S * 0.4;
-  ctx.fillStyle = theme.ink;
+  const inks = [theme.ink, STITCHED_INK_LIGHT, STITCHED_INK_DARK] as const;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   // One pass per font code so ctx.font changes once per pass (CID passes:
   // once per text size in use), never per cell.
   for (let f = 0; f < 4; f++) {
-    let current = -1;
-    const frames = f >= 2 ? new Path2D() : null;
+    let currentSize = -1;
+    let currentInk = -1;
+    const frames: (Path2D | null)[] | null = f >= 2 ? [null, null, null] : null;
     for (let r = r0; r <= r1; r++) {
       const y = oy + r * S + half;
       const base = r * width;
       for (let c = c0; c <= c1; c++) {
         const i = base + c;
         const sym = cells[i];
-        if (g.font[sym] !== f || stitched[i]) continue;
+        if (g.font[sym] !== f) continue;
         const size = f >= 2 ? g.textSize[sym] : 0;
-        if (size !== current) {
+        if (size !== currentSize) {
           ctx.font = f === 0 ? fonts.courier : f === 1 ? fonts.ursa : fonts.cid[size];
-          current = size;
+          currentSize = size;
+        }
+        const inkIdx = stitched[i] ? (g.lightThread[sym] ? 1 : 2) : 0;
+        if (inkIdx !== currentInk) {
+          ctx.fillStyle = inks[inkIdx];
+          currentInk = inkIdx;
         }
         const x = ox + c * S + half;
         ctx.fillText(g.text[sym], x, y + (f === 0 ? S * 0.04 : 0));
         if (f === 2) {
-          frames!.moveTo(x + radius, y);
-          frames!.arc(x, y, radius, 0, Math.PI * 2);
+          const path = (frames![inkIdx] ??= new Path2D());
+          path.moveTo(x + radius, y);
+          path.arc(x, y, radius, 0, Math.PI * 2);
         } else if (f === 3) {
-          frames!.roundRect(x - radius, y - radius, 2 * radius, 2 * radius, radius * 0.35);
+          const path = (frames![inkIdx] ??= new Path2D());
+          path.roundRect(x - radius, y - radius, 2 * radius, 2 * radius, radius * 0.35);
         }
       }
     }
-    if (frames && current >= 0) {
-      ctx.strokeStyle = theme.ink;
+    if (frames) {
       ctx.lineWidth = Math.max(1, S * 0.05);
-      ctx.stroke(frames);
+      for (let k = 0; k < 3; k++) {
+        const path = frames[k];
+        if (!path) continue;
+        ctx.strokeStyle = inks[k];
+        ctx.stroke(path);
+      }
     }
   }
 }

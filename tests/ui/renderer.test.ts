@@ -3,9 +3,14 @@ import { applyMarks, createProgress } from '../../src/core/progress';
 import type { Chart } from '../../src/core/types';
 import {
   DEFAULT_THEME,
+  STITCHED_INK_DARK,
+  STITCHED_INK_LIGHT,
   buildGlyphs,
   buildHighlightLayers,
   buildOverview,
+  cellSymbolInk,
+  drawSymbols,
+  isNearPaper,
   levelOfDetail,
   parseColor,
   rulerLabelStep,
@@ -141,6 +146,64 @@ describe('buildGlyphs', () => {
     const px = (font: string) => Number(/(\d+)px/.exec(font)![1]);
     expect(px(f.cid[0])).toBeGreaterThan(px(f.cid[1]));
     expect(px(f.cid[1])).toBeGreaterThan(px(f.cid[2]));
+  });
+
+  it('flags thread colours close to the paper background', () => {
+    expect(isNearPaper('#ffffff', '#ffffff')).toBe(true);
+    expect(isNearPaper('#f9f7f1', '#ffffff')).toBe(true);
+    expect(isNearPaper('#ff0000', '#ffffff')).toBe(false);
+    expect(isNearPaper('#000000', '#1c1917')).toBe(true);
+    expect(isNearPaper('#000000', '#ffffff')).toBe(false);
+
+    const chart = tiny(1, 1, [1], ['', 'courier:A', 'courier:B']);
+    const light = buildGlyphs(chart, ['', '#ffffff', '#000000'], '#ffffff');
+    expect([...light.nearPaper]).toEqual([0, 1, 0]);
+    const dark = buildGlyphs(chart, ['', '#ffffff', '#000000'], '#1c1917');
+    expect([...dark.nearPaper]).toEqual([0, 0, 1]);
+  });
+
+  it('draws symbols on stitched cells too, using ink contrasting with the thread colour', () => {
+    expect(cellSymbolInk(false, true, DEFAULT_THEME.ink)).toBe(DEFAULT_THEME.ink);
+    expect(cellSymbolInk(true, true, DEFAULT_THEME.ink)).toBe(STITCHED_INK_LIGHT);
+    expect(cellSymbolInk(true, false, DEFAULT_THEME.ink)).toBe(STITCHED_INK_DARK);
+
+    const chart = tiny(3, 1, [1, 1, 2], ['', 'courier:A', 'courier:B']);
+    const colors = ['', '#000000', '#ffff99']; // A dark thread, B light thread
+    const progress = applyMarks(createProgress(3), [1, 2], true, 1); // cell 0 unstitched, 1 & 2 stitched
+    const glyphs = buildGlyphs(chart, colors, DEFAULT_THEME.paper);
+    const drawn: { text: string; ink: string }[] = [];
+    const mock = {
+      font: '',
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      textAlign: 'center',
+      textBaseline: 'middle',
+      fillText(text: string) {
+        drawn.push({ text, ink: mock.fillStyle });
+      },
+    };
+    const ctx = mock as unknown as CanvasRenderingContext2D;
+
+    drawSymbols(
+      ctx,
+      { chart, colors, progress, viewport: { scale: 20, x: 0, y: 0 }, selected: null, highlight: null },
+      glyphs,
+      symbolFonts(20),
+      DEFAULT_THEME,
+      0,
+      0,
+      2,
+      0,
+      20,
+      0,
+      0,
+    );
+    expect(drawn).toEqual([
+      { text: 'A', ink: DEFAULT_THEME.ink },
+      { text: 'A', ink: STITCHED_INK_DARK },
+      { text: 'B', ink: STITCHED_INK_LIGHT },
+    ]);
   });
 });
 
