@@ -9,6 +9,7 @@ import {
   buildHighlightLayers,
   buildOverview,
   cellSymbolInk,
+  centerBand,
   drawSymbols,
   isNearPaper,
   levelOfDetail,
@@ -212,6 +213,19 @@ describe('rulerLabelStep', () => {
     expect(rulerLabelStep(10, 24)).toBe(10);
     expect(rulerLabelStep(2, 24)).toBe(20);
     expect(rulerLabelStep(1, 24)).toBe(50);
+  });
+});
+
+describe('centerBand', () => {
+  it('straddles the two middle cells with a centre axis for even sizes', () => {
+    expect(centerBand(386)).toEqual({ start: 192, span: 2, axis: 193 });
+    expect(centerBand(500)).toEqual({ start: 249, span: 2, axis: 250 });
+    expect(centerBand(2)).toEqual({ start: 0, span: 2, axis: 1 });
+  });
+
+  it('selects the single middle cell for odd sizes', () => {
+    expect(centerBand(101)).toEqual({ start: 50, span: 1, axis: null });
+    expect(centerBand(1)).toEqual({ start: 0, span: 1, axis: null });
   });
 });
 

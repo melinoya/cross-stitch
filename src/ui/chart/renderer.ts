@@ -68,6 +68,10 @@ export interface Theme {
   guide: string;
   /** Outline of the selected cell. */
   selection: string;
+  /** Translucent band across the chart's horizontal and vertical centre. */
+  centerBand: string;
+  /** Centre axis line (and ruler centre arrow). */
+  centerLine: string;
   rulerBg: string;
   rulerInk: string;
   rulerMarkBg: string;
@@ -85,6 +89,8 @@ export const DEFAULT_THEME: Theme = {
   dim: '#ffffffb3',
   guide: '#2563eb2e',
   selection: '#2563eb',
+  centerBand: '#e11d481a',
+  centerLine: '#e11d4899',
   rulerBg: '#f5f5f4',
   rulerInk: '#57534e',
   rulerMarkBg: '#2563eb',
@@ -102,6 +108,8 @@ export const THEME_VARS: Record<keyof Theme, string> = {
   dim: '--chart-dim',
   guide: '--chart-guide',
   selection: '--chart-selection',
+  centerBand: '--chart-center-band',
+  centerLine: '--chart-center-line',
   rulerBg: '--chart-ruler-bg',
   rulerInk: '--chart-ruler-ink',
   rulerMarkBg: '--chart-ruler-mark-bg',
@@ -538,6 +546,7 @@ export function drawChart(
   if (layers.dim) ctx.drawImage(layers.dim, c0, r0, cw, ch, bx, by, cw * S, ch * S);
 
   drawGrid(ctx, s, theme, c0, r0, c1, r1, S, ox, oy, W, H, dpr);
+  drawCenter(ctx, s, theme, S, ox, oy, dpr);
   drawGuides(ctx, s, theme, S, ox, oy, dpr);
 }
 
@@ -728,6 +737,55 @@ function drawGrid(
   lines(true, Math.max(1, Math.round(dpr)));
 }
 
+/**
+ * Centre band for one axis of length `cells`:
+ * - even: the two cells straddling the exact midpoint (`axis = cells / 2`);
+ * - odd: the single middle cell (`axis = null`, framed along both its edges).
+ */
+export function centerBand(cells: number): { start: number; span: number; axis: number | null } {
+  if (cells % 2 === 0) return { start: cells / 2 - 1, span: 2, axis: cells / 2 };
+  return { start: (cells - 1) / 2, span: 1, axis: null };
+}
+
+function drawCenter(
+  ctx: CanvasRenderingContext2D,
+  s: RenderState,
+  theme: Theme,
+  S: number,
+  ox: number,
+  oy: number,
+  dpr: number,
+): void {
+  const { width, height } = s.chart;
+  if (width <= 0 || height <= 0) return;
+  const cx = centerBand(width);
+  const cy = centerBand(height);
+
+  ctx.fillStyle = theme.centerBand;
+  ctx.fillRect(ox, oy + cy.start * S, width * S, cy.span * S);
+  ctx.fillRect(ox + cx.start * S, oy, cx.span * S, height * S);
+
+  const lw = Math.max(1, Math.round(1.5 * dpr));
+  const shift = lw % 2 === 1 ? 0.5 : 0;
+  ctx.strokeStyle = theme.centerLine;
+  ctx.lineWidth = lw;
+  ctx.lineCap = 'butt';
+  ctx.beginPath();
+  const vLines = cx.axis !== null ? [cx.axis] : [cx.start, cx.start + 1];
+  for (const c of vLines) {
+    const x = Math.round(ox + c * S) + shift;
+    ctx.moveTo(x, oy);
+    ctx.lineTo(x, oy + height * S);
+  }
+  const hLines = cy.axis !== null ? [cy.axis] : [cy.start, cy.start + 1];
+  for (const r of hLines) {
+    const y = Math.round(oy + r * S) + shift;
+    ctx.moveTo(ox, y);
+    ctx.lineTo(ox + width * S, y);
+  }
+  ctx.stroke();
+}
+
 function drawGuides(
   ctx: CanvasRenderingContext2D,
   s: RenderState,
@@ -805,6 +863,23 @@ export function drawRuler(
     if (pos > length + minGap) break;
     if (selPos !== null && Math.abs(pos - selPos) < minGap) continue;
     at(pos, String(n));
+  }
+
+  const centerPos = offset + (cells / 2) * v.scale;
+  if (cells > 0 && centerPos >= -6 && centerPos <= length + 6) {
+    ctx.fillStyle = theme.centerLine;
+    ctx.beginPath();
+    if (horizontal) {
+      ctx.moveTo(centerPos - 4, thickness - 5);
+      ctx.lineTo(centerPos + 4, thickness - 5);
+      ctx.lineTo(centerPos, thickness);
+    } else {
+      ctx.moveTo(thickness - 5, centerPos - 4);
+      ctx.lineTo(thickness - 5, centerPos + 4);
+      ctx.lineTo(thickness, centerPos);
+    }
+    ctx.closePath();
+    ctx.fill();
   }
 
   if (selected !== null && selPos !== null && selPos > -minGap && selPos < length + minGap) {

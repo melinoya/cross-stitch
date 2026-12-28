@@ -9,6 +9,8 @@
   --chart-dim: #ffffffb3;
   --chart-guide: #2563eb2e;
   --chart-selection: #2563eb;
+  --chart-center-band: #e11d481a;
+  --chart-center-line: #e11d4899;
   --chart-ruler-bg: #f5f5f4;
   --chart-ruler-ink: #57534e;
   --chart-ruler-mark-bg: #2563eb;
@@ -35,6 +37,8 @@
     --chart-dim: #1c1917b3;
     --chart-guide: #60a5fa33;
     --chart-selection: #60a5fa;
+    --chart-center-band: #fb718524;
+    --chart-center-line: #fb7185a6;
     --chart-ruler-bg: #292524;
     --chart-ruler-ink: #a8a29e;
     --chart-ruler-mark-bg: #60a5fa;
