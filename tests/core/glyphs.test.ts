@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hasImages } from '../../src/core/pdf/glyphs';
-import { glyphsOf, loadFixture } from '../helpers/loadPdf';
+import { glyphsOf, hasFixture, loadFixture } from '../helpers/loadPdf';
 
 /** Sorted cluster centres of values that lie within `tol` of each other. */
 function clusters(values: number[], tol = 1): number[] {
@@ -18,7 +18,7 @@ function diffs(xs: number[]): number[] {
   return xs.slice(1).map((v, i) => v - xs[i]);
 }
 
-describe('extractGlyphs', () => {
+describe.skipIf(!hasFixture('what-dwells.pdf', 'stained-glass-dragon.pdf'))('extractGlyphs', () => {
   it('What Dwells p.51: symbols are 6.8pt, both families present', async () => {
     const g = await glyphsOf('what-dwells.pdf', 51);
     const sym = g.filter((x) => x.family);
@@ -76,7 +76,7 @@ describe('extractGlyphs', () => {
   });
 });
 
-describe('hasImages', () => {
+describe.skipIf(!hasFixture('beach-huts-scan.pdf', 'what-dwells.pdf'))('hasImages', () => {
   it('detects raster pages', async () => {
     const scan = await loadFixture('beach-huts-scan.pdf');
     expect(await hasImages(await scan.getPage(1))).toBe(true);

@@ -2,11 +2,11 @@ import { assert, describe, expect, test } from 'vitest';
 import { assembleChart, parseChartPdf } from '../../src/core/pdf/parseChart';
 import type { Sheet } from '../../src/core/pdf/sheet';
 import { countFilled, countSymbol, symbolAt } from '../helpers/chart';
-import { bytes } from '../helpers/loadPdf';
+import { bytes, hasFixture } from '../helpers/loadPdf';
 import { makeTextPdf } from '../helpers/makePdf';
 import { parsedDragon, parsedFixture, parsedWhatDwells } from '../helpers/parsed';
 
-describe('What Dwells in the Dark', () => {
+describe.skipIf(!hasFixture('what-dwells.pdf'))('What Dwells in the Dark', () => {
   test('size, cells and report', async () => {
     const r = await parsedWhatDwells();
     expect([r.chart.width, r.chart.height]).toEqual([386, 500]);
@@ -41,7 +41,7 @@ describe('What Dwells in the Dark', () => {
   });
 });
 
-describe('Stained Glass Dragon', () => {
+describe.skipIf(!hasFixture('stained-glass-dragon.pdf'))('Stained Glass Dragon', () => {
   test('size, cells, key, title', async () => {
     const d = await parsedDragon();
     expect([d.chart.width, d.chart.height]).toEqual([320, 400]);
@@ -54,7 +54,7 @@ describe('Stained Glass Dragon', () => {
 });
 
 describe('not a chart', () => {
-  test('scanned pdf is image-only', async () => {
+  test.skipIf(!hasFixture('beach-huts-scan.pdf'))('scanned pdf is image-only', async () => {
     expect((await parsedFixture('beach-huts-scan.pdf')).kind).toBe('image-only');
   });
 
@@ -71,7 +71,7 @@ describe('not a chart', () => {
     expect(junk.message).not.toContain(String.fromCodePoint(0x2014));
   });
 
-  test('progress is reported once per page', async () => {
+  test.skipIf(!hasFixture('beach-huts-scan.pdf'))('progress is reported once per page', async () => {
     const calls: [number, number][] = [];
     await parseChartPdf(bytes('beach-huts-scan.pdf'), (done, total) => calls.push([done, total]));
     expect(calls.length).toBeGreaterThan(0);

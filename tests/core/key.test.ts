@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { readDeclaredSize, readKeyPage } from '../../src/core/pdf/key';
 import type { KeyEntry } from '../../src/core/types';
-import { glyphsOf } from '../helpers/loadPdf';
+import { glyphsOf, hasFixture } from '../helpers/loadPdf';
 
 const WD = 'what-dwells.pdf';
 const DRAGON = 'stained-glass-dragon.pdf';
@@ -10,7 +10,7 @@ async function keyOf(name: string, pages: number[]): Promise<KeyEntry[]> {
   return (await Promise.all(pages.map((p) => glyphsOf(name, p)))).flatMap(readKeyPage);
 }
 
-describe('readKeyPage', () => {
+describe.skipIf(!hasFixture(WD, DRAGON))('readKeyPage', () => {
   let wd: KeyEntry[];
   let dr: KeyEntry[];
   beforeAll(async () => {
@@ -87,7 +87,7 @@ describe('readKeyPage', () => {
   });
 });
 
-describe('readDeclaredSize', () => {
+describe.skipIf(!hasFixture(WD, DRAGON))('readDeclaredSize', () => {
   it('reads "386x500 Stitches" from What Dwells p.149', async () => {
     expect(readDeclaredSize(await glyphsOf(WD, 149))).toEqual({ width: 386, height: 500 });
   });

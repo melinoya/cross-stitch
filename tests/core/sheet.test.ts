@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readSheet, type Sheet } from '../../src/core/pdf/sheet';
-import { glyphsOf } from '../helpers/loadPdf';
+import { glyphsOf, hasFixture } from '../helpers/loadPdf';
 
 const WD = 'what-dwells.pdf';
 const DRAGON = 'stained-glass-dragon.pdf';
@@ -21,7 +21,7 @@ async function sheetOf(name: string, page: number): Promise<Sheet> {
   return sheet!;
 }
 
-describe('readSheet', () => {
+describe.skipIf(!hasFixture(WD, DRAGON))('readSheet', () => {
   it('reads What Dwells p.51, the top-left sheet', async () => {
     const s = await sheetOf(WD, 51);
     expect(s.pitch).toBeCloseTo(8.5, 1);

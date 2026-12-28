@@ -3,7 +3,7 @@ import { encode } from '@msgpack/msgpack';
 import { readPkProgress, alignPk, pkToProgress, type PkProgress } from '../../src/core/pkImport';
 import { applyMarks, canUndo, createProgress, replaceProgress } from '../../src/core/progress';
 import type { Chart } from '../../src/core/types';
-import { bytes } from '../helpers/loadPdf';
+import { bytes, hasFixture } from '../helpers/loadPdf';
 import { parsedWhatDwells, parsedDragon } from '../helpers/parsed';
 
 const pkFile = () => new Uint8Array(bytes('what-dwells.pk_progress'));
@@ -23,7 +23,7 @@ function fileWith(cells: unknown[]): Uint8Array {
 }
 
 describe('pk import', () => {
-  it('reads the example file and aligns it to What Dwells', async () => {
+  it.skipIf(!hasFixture('what-dwells.pdf', 'what-dwells.pk_progress'))('reads the example file and aligns it to What Dwells', async () => {
     const wd = (await parsedWhatDwells()).chart;
     const pk = readPkProgress(pkFile()) as PkProgress;
     expect(pk.cells).toHaveLength(201450);
@@ -50,7 +50,7 @@ describe('pk import', () => {
     expect(canUndo(p)).toBe(false);
   });
 
-  it('rejects the example against Dragon', async () => {
+  it.skipIf(!hasFixture('stained-glass-dragon.pdf', 'what-dwells.pk_progress'))('rejects the example against Dragon', async () => {
     const dragon = (await parsedDragon()).chart;
     const pk = readPkProgress(pkFile()) as PkProgress;
     const r = alignPk(pk, dragon);

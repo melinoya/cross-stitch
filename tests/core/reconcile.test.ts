@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { issueSymbol, reconcile, symbolCellCounts } from '../../src/core/reconcile';
+import { hasFixture } from '../helpers/loadPdf';
 import { parsedDragon, parsedWhatDwells } from '../helpers/parsed';
 import {
   tinyNoStitches,
@@ -46,10 +47,10 @@ describe('reconcile', () => {
     c.key = [{ symbol: 'courier:Q', brand: 'DMC', code: '99999', name: 'x', stitches: 3 }];
     expect(reconcile(c).map((i) => i.kind)).toEqual(['symbol-not-in-key', 'symbol-not-in-key', 'key-not-on-chart', 'unknown-color']);
   });
-  it('What Dwells is consistent', async () => {
+  it.skipIf(!hasFixture('what-dwells.pdf'))('What Dwells is consistent', async () => {
     expect(reconcile((await parsedWhatDwells()).chart)).toEqual([]);
   });
-  it('Dragon is consistent', async () => {
+  it.skipIf(!hasFixture('stained-glass-dragon.pdf'))('Dragon is consistent', async () => {
     const issues = reconcile((await parsedDragon()).chart);
     expect(issues).toEqual([]);
   });

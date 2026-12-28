@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dmcColor, dmcName, normalizeDmcCode } from '../../src/core/dmc';
+import { hasFixture } from '../helpers/loadPdf';
 import { parsedDragon, parsedWhatDwells } from '../helpers/parsed';
 
 describe('dmc', () => {
@@ -38,7 +39,7 @@ describe('dmc', () => {
     expect(dmcName('WHITE')).toBe('White');
     expect(dmcName('B5200')).toBe('Snow White');
   });
-  it('knows every code of both fixture keys', async () => {
+  it.skipIf(!hasFixture('what-dwells.pdf', 'stained-glass-dragon.pdf'))('knows every code of both fixture keys', async () => {
     const wdKey = (await parsedWhatDwells()).chart.key;
     const dragonKey = (await parsedDragon()).chart.key;
     for (const e of [...wdKey, ...dragonKey]) expect(dmcColor(e.code), e.code).not.toBeNull();
