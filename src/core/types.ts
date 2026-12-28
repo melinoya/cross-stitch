@@ -10,6 +10,14 @@ export interface KeyEntry {
   stitches?: number;
 }
 
+export interface ChartPage {
+  /** 0-based design coordinates of this PDF sheet. */
+  col: number;
+  row: number;
+  width: number;
+  height: number;
+}
+
 export interface Chart {
   title: string;
   width: number;
@@ -17,6 +25,8 @@ export interface Chart {
   symbols: SymbolId[]; // index 0 reserved for empty cell
   cells: Uint16Array; // width*height, row-major, values are indices into symbols
   key: KeyEntry[];
+  /** PDF sheet rectangles in reading order (undefined for charts saved before page view). */
+  pages?: ChartPage[];
 }
 
 export interface ParseReport {
@@ -40,11 +50,11 @@ export type ParseResult =
  * - unicode is in Private Use Area (U+E000–U+F8FF)
  * Requires charCode for fallback cases; throws Error if missing.
  */
-export function symbolId(
+export const symbolId = (
   family: FontFamily,
   unicode: string,
   charCode?: number
-): SymbolId {
+): SymbolId => {
   // Check if unicode needs CID fallback
   const charCodeOfUnicode = unicode.charCodeAt(0);
   const needsCid =

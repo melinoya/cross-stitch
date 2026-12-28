@@ -137,10 +137,23 @@
 /* ---- toolbar */
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 6px 8px;
+}
+
+.toolbar__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn--toggle[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
 }
 
 .segmented {

@@ -6,6 +6,16 @@
 import { dmcColor } from '../../core/dmc';
 import type { Progress } from '../../core/progress';
 import type { Chart, SymbolId } from '../../core/types';
+import {
+  PAGE_COUNTER_MAX_SCALE,
+  type PageCard,
+  type PageCount,
+  type PageLayout,
+  axisToVirtual,
+  cellToVirtual,
+  countPages,
+  visiblePages,
+} from './pageLayout';
 import { type Viewport, visibleRange } from './viewport';
 
 export interface RenderState {
@@ -19,6 +29,8 @@ export interface RenderState {
   highlight: number | null;
   /** Stroke in progress, drawn as if already applied (the overview shows it too). */
   pending?: { value: boolean; cells: readonly number[] };
+  /** When set, renders the chart split into PDF sheets with gaps and overview counters. */
+  pageLayout?: PageLayout | null;
 }
 
 /**
@@ -72,6 +84,14 @@ export interface Theme {
   centerBand: string;
   /** Centre axis line (and ruler centre arrow). */
   centerLine: string;
+  /** Card outline around each sheet in page mode. */
+  pageBorder: string;
+  /** Frosted background behind per-page stitch counters. */
+  badgeBg: string;
+  /** Completed-page counter colour (0 remaining). */
+  badgeDone: string;
+  /** Secondary counter text colour. */
+  badgeMuted: string;
   rulerBg: string;
   rulerInk: string;
   rulerMarkBg: string;
@@ -91,6 +111,10 @@ export const DEFAULT_THEME: Theme = {
   selection: '#2563eb',
   centerBand: '#e11d481a',
   centerLine: '#e11d4899',
+  pageBorder: '#00000040',
+  badgeBg: '#ffffffd9',
+  badgeDone: '#15803d',
+  badgeMuted: '#57534e',
   rulerBg: '#f5f5f4',
   rulerInk: '#57534e',
   rulerMarkBg: '#2563eb',
@@ -110,6 +134,10 @@ export const THEME_VARS: Record<keyof Theme, string> = {
   selection: '--chart-selection',
   centerBand: '--chart-center-band',
   centerLine: '--chart-center-line',
+  pageBorder: '--chart-page-border',
+  badgeBg: '--chart-badge-bg',
+  badgeDone: '--chart-badge-done',
+  badgeMuted: '--chart-badge-muted',
   rulerBg: '--chart-ruler-bg',
   rulerInk: '--chart-ruler-ink',
   rulerMarkBg: '--chart-ruler-mark-bg',
@@ -421,13 +449,14 @@ export interface RenderCache {
     under: CanvasImageSource | null;
     dim: CanvasImageSource | null;
     glyphs: Glyphs;
+    pageCounts: readonly PageCount[] | null;
   };
 }
 
 /**
- * Keeps the overview bitmap (1 px per cell), the highlight layers and the
- * glyph table. When only the progress changed it repaints just the cells that
- * differ from the previous snapshot.
+ * Keeps the overview bitmap (1 px per cell), the highlight layers, the glyph
+ * table and (in page mode) per-page stitch counts. When only the progress
+ * changed it repaints just the cells that differ from the previous snapshot.
  */
 export const createRenderCache = (): RenderCache => {
   let chart: Chart | null = null;
@@ -442,6 +471,12 @@ export const createRenderCache = (): RenderCache => {
   let hlProgress: Progress | null = null;
   let under: Layer | null = null;
   let dim: Layer | null = null;
+
+  let countChart: Chart | null = null;
+  let countProgress: Progress | null = null;
+  let countLayout: PageLayout | null = null;
+  let countHighlight: number | null = null;
+  let pageCounts: PageCount[] | null = null;
 
   const sync = (s: RenderState, theme: Theme) => {
     const sameBase = s.chart === chart && s.colors === colors && theme.paper === paper;
@@ -477,13 +512,32 @@ export const createRenderCache = (): RenderCache => {
     hlTheme = key;
     hlProgress = s.progress;
 
+    const layout = s.pageLayout ?? null;
+    if (!layout) {
+      countLayout = null;
+      pageCounts = null;
+    } else if (
+      s.chart !== countChart ||
+      s.progress !== countProgress ||
+      layout !== countLayout ||
+      s.highlight !== countHighlight ||
+      !pageCounts
+    ) {
+      pageCounts = countPages(s.chart, s.progress, layout.pages, s.highlight);
+      countChart = s.chart;
+      countProgress = s.progress;
+      countLayout = layout;
+      countHighlight = s.highlight;
+    }
+
     return {
       overview: overview.canvas,
       under: under ? under.canvas : null,
       dim: dim ? dim.canvas : null,
       glyphs: glyphs!,
+      pageCounts,
     };
-  }
+  };
 
   let fontsMemo: SymbolFonts | null = null;
   const fonts = (S: number): SymbolFonts => {
@@ -524,6 +578,11 @@ export const drawChart = (
   ctx.fillStyle = theme.surround;
   ctx.fillRect(0, 0, W, H);
 
+  if (s.pageLayout) {
+    drawPagedChart(ctx, s, s.pageLayout, viewW, viewH, W, H, dpr, theme, cache);
+    return;
+  }
+
   const { c0, r0, c1, r1 } = visibleRange(v, viewW, viewH, chart.width, chart.height);
   if (c1 < c0 || r1 < r0) return;
 
@@ -550,7 +609,286 @@ export const drawChart = (
   drawGrid(ctx, s, theme, c0, r0, c1, r1, S, ox, oy, W, H, dpr);
   drawCenter(ctx, s, theme, S, ox, oy, dpr);
   drawGuides(ctx, s, theme, S, ox, oy, dpr);
-}
+};
+
+const drawPagedChart = (
+  ctx: CanvasRenderingContext2D,
+  s: RenderState,
+  layout: PageLayout,
+  viewW: number,
+  viewH: number,
+  W: number,
+  H: number,
+  dpr: number,
+  theme: Theme,
+  cache: RenderCache,
+): void => {
+  const pages = visiblePages(s.viewport, viewW, viewH, layout);
+  if (pages.length === 0) return;
+
+  const S = s.viewport.scale * dpr;
+  const ox = s.viewport.x * dpr;
+  const oy = s.viewport.y * dpr;
+  const layers = cache.sync(s, theme);
+  const level = levelOfDetail(s.viewport.scale);
+  const borderWidth = Math.max(1, Math.round(dpr));
+
+  for (const p of pages) {
+    const px0 = ox + p.vx * S;
+    const py0 = oy + p.vy * S;
+    const pw = p.width * S;
+    const ph = p.height * S;
+    const pOx = px0 - p.col * S;
+    const pOy = py0 - p.row * S;
+
+    const pc0 = Math.max(p.col, Math.floor(-pOx / S));
+    const pr0 = Math.max(p.row, Math.floor(-pOy / S));
+    const pc1 = Math.min(p.col + p.width - 1, Math.ceil((W - pOx) / S) - 1);
+    const pr1 = Math.min(p.row + p.height - 1, Math.ceil((H - pOy) / S) - 1);
+    if (pc1 >= pc0 && pr1 >= pr0) {
+      const pcw = pc1 - pc0 + 1;
+      const pch = pr1 - pr0 + 1;
+      const bx = pOx + pc0 * S;
+      const by = pOy + pr0 * S;
+      ctx.drawImage(layers.overview, pc0, pr0, pcw, pch, bx, by, pcw * S, pch * S);
+      if (layers.under) ctx.drawImage(layers.under, pc0, pr0, pcw, pch, bx, by, pcw * S, pch * S);
+      if (level !== 'overview') {
+        drawNearPaperMarks(ctx, s, layers.glyphs, pc0, pr0, pc1, pr1, S, pOx, pOy);
+        if (level === 'symbols') drawSymbols(ctx, s, layers.glyphs, cache.fonts(S), theme, pc0, pr0, pc1, pr1, S, pOx, pOy);
+      }
+      if (layers.dim) ctx.drawImage(layers.dim, pc0, pr0, pcw, pch, bx, by, pcw * S, pch * S);
+      drawPageGrid(ctx, p, s.viewport.scale, theme, pc0, pr0, pc1, pr1, S, pOx, pOy, W, H, dpr);
+    }
+
+    ctx.strokeStyle = theme.pageBorder;
+    ctx.lineWidth = borderWidth;
+    ctx.strokeRect(px0, py0, pw, ph);
+  }
+
+  drawPagedCenter(ctx, s, layout, pages, theme, S, ox, oy, dpr);
+  drawPagedGuides(ctx, s, layout, pages, theme, S, ox, oy, dpr);
+
+  if (s.viewport.scale < PAGE_COUNTER_MAX_SCALE && layers.pageCounts) {
+    for (const p of pages) {
+      const count = layers.pageCounts[p.index - 1];
+      if (!count) continue;
+      drawPageBadge(ctx, ox + p.vx * S, oy + p.vy * S, p.width * S, p.height * S, count, s.highlight !== null, theme, dpr);
+    }
+  }
+};
+
+const drawPageGrid = (
+  ctx: CanvasRenderingContext2D,
+  p: PageCard,
+  scale: number,
+  theme: Theme,
+  c0: number,
+  r0: number,
+  c1: number,
+  r1: number,
+  S: number,
+  pOx: number,
+  pOy: number,
+  W: number,
+  H: number,
+  dpr: number,
+): void => {
+  const left = Math.max(0, pOx + p.col * S);
+  const right = Math.min(W, pOx + (p.col + p.width) * S);
+  const top = Math.max(0, pOy + p.row * S);
+  const bottom = Math.min(H, pOy + (p.row + p.height) * S);
+
+  const lines = (major: boolean, lineWidth: number) => {
+    const path = new Path2D();
+    const shift = lineWidth % 2 === 1 ? 0.5 : 0;
+    const step = major ? 10 : 1;
+    const maxC = p.col + p.width;
+    const maxR = p.row + p.height;
+    for (let c = Math.ceil(c0 / step) * step; c <= Math.min(c1 + 1, maxC); c += step) {
+      if (!major && c % 10 === 0) continue;
+      const x = Math.round(pOx + c * S) + shift;
+      path.moveTo(x, top);
+      path.lineTo(x, bottom);
+    }
+    for (let r = Math.ceil(r0 / step) * step; r <= Math.min(r1 + 1, maxR); r += step) {
+      if (!major && r % 10 === 0) continue;
+      const y = Math.round(pOy + r * S) + shift;
+      path.moveTo(left, y);
+      path.lineTo(right, y);
+    }
+    ctx.lineWidth = lineWidth;
+    ctx.stroke(path);
+  };
+
+  ctx.lineCap = 'butt';
+  if (scale >= FINE_GRID_SCALE) {
+    ctx.strokeStyle = theme.grid;
+    lines(false, 1);
+  }
+  ctx.strokeStyle = theme.gridMajor;
+  lines(true, Math.max(1, Math.round(dpr)));
+};
+
+const drawPagedCenter = (
+  ctx: CanvasRenderingContext2D,
+  s: RenderState,
+  layout: PageLayout,
+  pages: readonly PageCard[],
+  theme: Theme,
+  S: number,
+  ox: number,
+  oy: number,
+  dpr: number,
+): void => {
+  const { width, height } = s.chart;
+  if (width <= 0 || height <= 0) return;
+  const cx = centerBand(width);
+  const cy = centerBand(height);
+
+  // Subtle translucent centre bands clipped inside each visible sheet.
+  ctx.fillStyle = theme.centerBand;
+  for (const p of pages) {
+    const cStart = Math.max(p.col, cx.start);
+    const cEnd = Math.min(p.col + p.width, cx.start + cx.span);
+    if (cEnd > cStart) {
+      ctx.fillRect(ox + (p.vx + cStart - p.col) * S, oy + p.vy * S, (cEnd - cStart) * S, p.height * S);
+    }
+    const rStart = Math.max(p.row, cy.start);
+    const rEnd = Math.min(p.row + p.height, cy.start + cy.span);
+    if (rEnd > rStart) {
+      ctx.fillRect(ox + p.vx * S, oy + (p.vy + rStart - p.row) * S, p.width * S, (rEnd - rStart) * S);
+    }
+  }
+
+  // Continuous centre axis crosshair across the full page grid.
+  const lw = Math.max(1, Math.round(1.5 * dpr));
+  const shift = lw % 2 === 1 ? 0.5 : 0;
+  ctx.strokeStyle = theme.centerLine;
+  ctx.lineWidth = lw;
+  ctx.lineCap = 'butt';
+  ctx.beginPath();
+  const vLines = cx.axis !== null ? [cx.axis] : [cx.start, cx.start + 1];
+  for (const c of vLines) {
+    const x = Math.round(ox + axisToVirtual(c, layout.colBands) * S) + shift;
+    ctx.moveTo(x, oy);
+    ctx.lineTo(x, oy + layout.totalH * S);
+  }
+  const hLines = cy.axis !== null ? [cy.axis] : [cy.start, cy.start + 1];
+  for (const r of hLines) {
+    const y = Math.round(oy + axisToVirtual(r, layout.rowBands) * S) + shift;
+    ctx.moveTo(ox, y);
+    ctx.lineTo(ox + layout.totalW * S, y);
+  }
+  ctx.stroke();
+};
+
+const drawPagedGuides = (
+  ctx: CanvasRenderingContext2D,
+  s: RenderState,
+  layout: PageLayout,
+  pages: readonly PageCard[],
+  theme: Theme,
+  S: number,
+  ox: number,
+  oy: number,
+  dpr: number,
+): void => {
+  const sel = s.selected;
+  if (!sel) return;
+  const selVx = cellToVirtual(sel.col, layout.colBands);
+  const selVy = cellToVirtual(sel.row, layout.rowBands);
+  const sx = ox + selVx * S;
+  const sy = oy + selVy * S;
+
+  ctx.fillStyle = theme.guide;
+  for (const p of pages) {
+    const hasCol = sel.col >= p.col && sel.col < p.col + p.width;
+    const hasRow = sel.row >= p.row && sel.row < p.row + p.height;
+    const px0 = ox + p.vx * S;
+    const py0 = oy + p.vy * S;
+    if (hasRow) ctx.fillRect(px0, sy, p.width * S, S);
+    if (hasCol) {
+      if (hasRow) {
+        ctx.fillRect(sx, py0, S, sy - py0);
+        ctx.fillRect(sx, sy + S, S, py0 + p.height * S - sy - S);
+      } else {
+        ctx.fillRect(sx, py0, S, p.height * S);
+      }
+    }
+  }
+
+  const lw = Math.max(2, Math.round(2 * dpr));
+  ctx.strokeStyle = theme.selection;
+  ctx.lineWidth = lw;
+  const pad = S < 2 * lw ? lw / 2 : 0;
+  ctx.strokeRect(sx - pad, sy - pad, S + 2 * pad, S + 2 * pad);
+};
+
+const drawPageBadge = (
+  ctx: CanvasRenderingContext2D,
+  px0: number,
+  py0: number,
+  pw: number,
+  ph: number,
+  count: PageCount,
+  isHighlight: boolean,
+  theme: Theme,
+  dpr: number,
+): void => {
+  if (pw < 20 * dpr || ph < 18 * dpr) return;
+  const cx = px0 + pw / 2;
+  const cy = py0 + ph / 2;
+  const mainText = count.total === 0 ? '-' : String(count.remaining);
+  const subText = count.total === 0 ? '' : `(${count.total})`;
+
+  let mainPx = Math.max(10 * dpr, Math.min(pw * 0.34, ph * 0.3, 30 * dpr));
+  ctx.font = `700 ${Math.round(mainPx)}px ${SANS}`;
+  const measuredMain = ctx.measureText(mainText).width;
+  const maxTextW = pw * 0.8;
+  if (measuredMain > maxTextW && measuredMain > 0) {
+    mainPx *= maxTextW / measuredMain;
+    ctx.font = `700 ${Math.round(mainPx)}px ${SANS}`;
+  }
+  const mainW = ctx.measureText(mainText).width;
+
+  const showSub = subText !== '' && ph >= 34 * dpr;
+  const subPx = Math.max(8 * dpr, mainPx * 0.46);
+  let subW = 0;
+  if (showSub) {
+    ctx.font = `500 ${Math.round(subPx)}px ${SANS}`;
+    subW = ctx.measureText(subText).width;
+  }
+
+  const padX = Math.max(4 * dpr, mainPx * 0.3);
+  const padY = Math.max(3 * dpr, mainPx * 0.22);
+  const lineGap = showSub ? mainPx * 0.12 : 0;
+  const boxW = Math.min(pw - 2 * dpr, Math.max(mainW, subW) + 2 * padX);
+  const boxH = Math.min(ph - 2 * dpr, mainPx + (showSub ? subPx + lineGap : 0) + 2 * padY);
+  const radius = Math.min(6 * dpr, boxH / 3);
+
+  ctx.fillStyle = theme.badgeBg;
+  ctx.beginPath();
+  ctx.roundRect(cx - boxW / 2, cy - boxH / 2, boxW, boxH, radius);
+  ctx.fill();
+  if (isHighlight && count.remaining > 0) {
+    ctx.strokeStyle = theme.highlight;
+    ctx.lineWidth = Math.max(1.5, Math.round(1.5 * dpr));
+    ctx.stroke();
+  }
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const mainY = showSub ? cy - (subPx + lineGap) / 2 : cy;
+  ctx.font = `700 ${Math.round(mainPx)}px ${SANS}`;
+  ctx.fillStyle = count.total === 0 ? theme.badgeMuted : count.remaining === 0 ? theme.badgeDone : theme.ink;
+  ctx.fillText(mainText, cx, mainY);
+
+  if (showSub) {
+    ctx.font = `500 ${Math.round(subPx)}px ${SANS}`;
+    ctx.fillStyle = theme.badgeMuted;
+    ctx.fillText(subText, cx, mainY + mainPx / 2 + lineGap + subPx / 2);
+  }
+};
 
 /**
  * Subtle top-right corner triangle on stitched cells whose thread colour blends
@@ -834,9 +1172,11 @@ export const drawRuler = (
   dpr: number,
   selected: number | null,
   theme: Theme = DEFAULT_THEME,
+  layout: PageLayout | null = null,
 ): void => {
   const horizontal = axis === 'x';
   const offset = horizontal ? v.x : v.y;
+  const bands = layout ? (horizontal ? layout.colBands : layout.rowBands) : null;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = theme.rulerBg;
   if (horizontal) ctx.fillRect(0, 0, length, thickness);
@@ -844,7 +1184,10 @@ export const drawRuler = (
 
   const minGap = horizontal ? 30 : 16;
   const step = rulerLabelStep(v.scale, minGap);
-  const selPos = selected === null ? null : offset + (selected + 0.5) * v.scale;
+  const selPos =
+    selected === null
+      ? null
+      : offset + ((bands ? cellToVirtual(selected, bands) : selected) + 0.5) * v.scale;
   const fontPx = horizontal ? 11 : 10;
   ctx.font = `${fontPx}px ${SANS}`;
   ctx.textBaseline = 'middle';
@@ -856,15 +1199,32 @@ export const drawRuler = (
     else ctx.fillText(text, thickness - 4, pos + 0.5);
   };
 
-  const first = Math.max(step, Math.ceil((-offset / v.scale) / step) * step);
-  for (let n = first; n <= cells; n += step) {
-    const pos = offset + (n - 0.5) * v.scale;
-    if (pos > length + minGap) break;
-    if (selPos !== null && Math.abs(pos - selPos) < minGap) continue;
-    at(pos, String(n));
+  if (bands) {
+    let lastPos = -Infinity;
+    for (const b of bands) {
+      const first = Math.ceil((b.start + 1) / step) * step;
+      for (let n = first; n <= b.end; n += step) {
+        const pos = offset + (b.pos + (n - 1 - b.start) + 0.5) * v.scale;
+        if (pos < -minGap) continue;
+        if (pos > length + minGap) break;
+        if (pos - lastPos < minGap) continue;
+        if (selPos !== null && Math.abs(pos - selPos) < minGap) continue;
+        at(pos, String(n));
+        lastPos = pos;
+      }
+    }
+  } else {
+    const first = Math.max(step, Math.ceil((-offset / v.scale) / step) * step);
+    for (let n = first; n <= cells; n += step) {
+      const pos = offset + (n - 0.5) * v.scale;
+      if (pos > length + minGap) break;
+      if (selPos !== null && Math.abs(pos - selPos) < minGap) continue;
+      at(pos, String(n));
+    }
   }
 
-  const centerPos = offset + (cells / 2) * v.scale;
+  const centerCoord = bands ? axisToVirtual(cells / 2, bands) : cells / 2;
+  const centerPos = offset + centerCoord * v.scale;
   if (cells > 0 && centerPos >= -6 && centerPos <= length + 6) {
     ctx.fillStyle = theme.centerLine;
     ctx.beginPath();
@@ -891,4 +1251,4 @@ export const drawRuler = (
     ctx.fillStyle = theme.rulerMarkInk;
     at(selPos, text);
   }
-}
+};

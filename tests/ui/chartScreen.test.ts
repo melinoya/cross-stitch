@@ -5,31 +5,46 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createProgress } from '../../src/core/progress';
 import { exportProgress } from '../../src/core/progressFile';
-import { _resetDbForTests, saveChart } from '../../src/core/storage';
+import * as storage from '../../src/core/storage';
+import { _resetDbForTests, getChart, saveChart } from '../../src/core/storage';
 import type { Chart } from '../../src/core/types';
 import { ChartScreen } from '../../src/ui/screens/ChartScreen';
 import { tinyOk, tinyWithDuplicate } from '../helpers/tinyCharts';
 
-// The canvas needs layout and a 2D context jsdom does not have; these tests are about the menu.
-vi.mock('../../src/ui/chart/ChartCanvas', () => ({ ChartCanvas: () => null }));
+const { mockParseInWorker, lastCanvasState } = vi.hoisted(() => ({
+  mockParseInWorker: vi.fn(),
+  lastCanvasState: { current: null as { pageLayout?: unknown } | null },
+}));
+
+vi.mock('../../src/core/pdf/parseInWorker', () => ({ parseInWorker: mockParseInWorker }));
+
+// The canvas needs layout and a 2D context jsdom does not have; capture the latest state.
+vi.mock('../../src/ui/chart/ChartCanvas', () => ({
+  ChartCanvas: ({ state }: { state: { pageLayout?: unknown } }) => {
+    lastCanvasState.current = state;
+    return null;
+  },
+}));
 
 const WARNING = 'Название не совпадает с этой схемой. Проверьте, что это нужный файл.';
 
-async function open(chart: Chart = tinyOk(), tab: 'scheme' | 'key' = 'scheme') {
+const open = async (chart: Chart = tinyOk(), tab: 'scheme' | 'key' = 'scheme') => {
   await saveChart({ id: 'c1', pdfHash: 'h', chart, createdAt: 1 }, new Blob(['pdf']));
   const props = { chartId: 'c1', tab, onTabChange() {}, onEditKey() {}, onDeleted() {}, onBack() {} };
   const r = render(createElement(ChartScreen, props));
   await screen.findByRole('heading', { name: chart.title });
   return r;
-}
+};
 
-async function importFile(container: HTMLElement, blob: Blob) {
+const importFile = async (container: HTMLElement, blob: Blob) => {
   const input = container.querySelector<HTMLInputElement>('input[accept=".json,application/json"]')!;
   fireEvent.change(input, { target: { files: [new File([blob], 'p.krestik.json')] } });
   await screen.findByRole('alertdialog');
-}
+};
 
 beforeEach(async () => {
+  lastCanvasState.current = null;
+  mockParseInWorker.mockReset();
   await _resetDbForTests();
 });
 
@@ -100,5 +115,49 @@ describe('ChartScreen key tab', () => {
     await open(tinyWithDuplicate(), 'key');
     const rows = screen.getAllByRole('listitem').map((li) => li.querySelector('.key__num')!.textContent);
     expect(rows).toEqual(['0 / 2', '-', '0 / 1']);
+  });
+});
+
+describe('ChartScreen page view', () => {
+  it('toggles page layout immediately when chart.pages is already stored', async () => {
+    const chart: Chart = {
+      ...tinyOk(),
+      pages: [
+        { col: 0, row: 0, width: 1, height: 2 },
+        { col: 1, row: 0, width: 1, height: 2 },
+      ],
+    };
+    await open(chart);
+    const btn = screen.getByRole('button', { name: 'Листы' });
+    expect(btn.getAttribute('aria-pressed')).toBe('false');
+    expect(lastCanvasState.current?.pageLayout).toBeNull();
+
+    fireEvent.click(btn);
+    expect(btn.getAttribute('aria-pressed')).toBe('true');
+    expect(lastCanvasState.current?.pageLayout).not.toBeNull();
+    expect(mockParseInWorker).not.toHaveBeenCalled();
+
+    fireEvent.click(btn);
+    expect(btn.getAttribute('aria-pressed')).toBe('false');
+    expect(lastCanvasState.current?.pageLayout).toBeNull();
+  });
+
+  it('backfills pages from the stored PDF when an older chart has no pages', async () => {
+    const pages = [{ col: 0, row: 0, width: 2, height: 2 }];
+    // jsdom's Blob loses its prototype across fake-indexeddb's Node structuredClone;
+    // real Blob round-trip is tested in tests/core/storage.test.ts.
+    vi.spyOn(storage, 'getPdf').mockResolvedValue(new Blob(['pdf']));
+    mockParseInWorker.mockResolvedValue({
+      kind: 'chart',
+      chart: { ...tinyOk(), pages },
+      report: { sheetCount: 1, copiesFound: 1, offLatticeGlyphs: 0 },
+    });
+    await open(tinyOk());
+    const btn = screen.getByRole('button', { name: 'Листы' });
+    fireEvent.click(btn);
+    await waitFor(() => expect(btn.getAttribute('aria-pressed')).toBe('true'));
+    expect(mockParseInWorker).toHaveBeenCalledTimes(1);
+    expect(lastCanvasState.current?.pageLayout).not.toBeNull();
+    expect((await getChart('c1'))?.chart.pages).toEqual(pages);
   });
 });

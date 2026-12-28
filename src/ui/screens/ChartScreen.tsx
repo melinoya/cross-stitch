@@ -2,15 +2,18 @@
 // the selected-colour panel and the chart menu (export / import, Pattern
 // Keeper, edit key, delete). Navigation goes through props (Ruling 6).
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { parseInWorker } from '../../core/pdf/parseInWorker';
 import { alignPk, pkToProgress, readPkProgress } from '../../core/pkImport';
 import { canUndo, countBySymbol, type Progress } from '../../core/progress';
 import { exportProgress, importProgress, progressFileName } from '../../core/progressFile';
 import { reconcile } from '../../core/reconcile';
-import { deleteChart, getChart, loadProgress, type StoredChart } from '../../core/storage';
+import { deleteChart, getChart, getPdf, loadProgress, type StoredChart, updateChart } from '../../core/storage';
+import type { ChartPage } from '../../core/types';
 import { BottomPanel } from '../chart/BottomPanel';
 import { ChartCanvas, type StrokePhase } from '../chart/ChartCanvas';
 import { KeyTable } from '../chart/KeyTable';
 import { type KeyFilter, formatCount, formatPercent, keyRows, stitchTotals } from '../chart/keyRows';
+import { buildPageLayout } from '../chart/pageLayout';
 import { type RenderState, symbolColors } from '../chart/renderer';
 import type { Cell, Viewport } from '../chart/viewport';
 import { CHART_MISSING } from '../messages';
@@ -32,7 +35,7 @@ export interface ChartScreenProps {
 
 type Loaded = { stored: StoredChart; progress: Progress } | 'missing' | 'failed' | null;
 
-export function ChartScreen(props: ChartScreenProps) {
+export const ChartScreen = (props: ChartScreenProps) => {
   const { chartId } = props;
   const [loaded, setLoaded] = useState<Loaded>(null);
 
@@ -59,16 +62,14 @@ export function ChartScreen(props: ChartScreenProps) {
   return <ChartView key={chartId} {...props} stored={loaded.stored} initialProgress={loaded.progress} />;
 }
 
-function BackMessage({ text, onBack }: { text: string; onBack(): void }) {
-  return (
-    <div className="screen-msg">
-      <p>{text}</p>
-      <button type="button" className="btn" onClick={onBack}>
-        К списку схем
-      </button>
-    </div>
-  );
-}
+const BackMessage = ({ text, onBack }: { text: string; onBack(): void }) => (
+  <div className="screen-msg">
+    <p>{text}</p>
+    <button type="button" className="btn" onClick={onBack}>
+      К списку схем
+    </button>
+  </div>
+);
 
 type Notice = { kind: 'info' | 'error'; text: string };
 type Dialog =
@@ -83,13 +84,13 @@ type Dialog =
     }
   | { kind: 'delete' };
 
-function countOnes(a: Uint8Array): number {
+const countOnes = (a: Uint8Array): number => {
   let n = 0;
   for (let i = 0; i < a.length; i++) if (a[i]) n++;
   return n;
-}
+};
 
-function download(blob: Blob, name: string): void {
+const download = (blob: Blob, name: string): void => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -98,13 +99,13 @@ function download(blob: Blob, name: string): void {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
+};
 
 /**
  * iOS standalone PWAs ignore <a download>; there the share sheet is the way to
  * save a file. AbortError means the user closed the sheet: nothing to report.
  */
-async function saveFile(blob: Blob, name: string): Promise<void> {
+const saveFile = async (blob: Blob, name: string): Promise<void> => {
   const file = new File([blob], name, { type: blob.type });
   if (navigator.canShare?.({ files: [file] })) {
     try {
@@ -115,9 +116,9 @@ async function saveFile(blob: Blob, name: string): Promise<void> {
     return;
   }
   download(blob, name);
-}
+};
 
-function ChartView({
+const ChartView = ({
   chartId,
   tab,
   onTabChange,
@@ -126,7 +127,7 @@ function ChartView({
   onBack,
   stored,
   initialProgress,
-}: ChartScreenProps & { stored: StoredChart; initialProgress: Progress }) {
+}: ChartScreenProps & { stored: StoredChart; initialProgress: Progress }) => {
   const { chart } = stored;
   const session = useChartSession(chartId, chart, initialProgress);
   const { mode, selected, highlight, progress, stroke } = session.state;
@@ -139,6 +140,9 @@ function ChartView({
   const { done, total } = useMemo(() => stitchTotals(counts), [counts]);
 
   const [viewport, setViewport] = useState<Viewport>({ scale: 1, x: 0, y: 0 });
+  const [pages, setPages] = useState<ChartPage[] | undefined>(chart.pages);
+  const [pageView, setPageView] = useState(false);
+  const [loadingPages, setLoadingPages] = useState(false);
   const [filter, setFilter] = useState<KeyFilter>('all');
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -146,9 +150,56 @@ function ChartView({
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const pkInput = useRef<HTMLInputElement>(null);
+  const pageAbort = useRef<AbortController | null>(null);
+
+  useEffect(() => () => pageAbort.current?.abort(), []);
+
+  const pageLayout = useMemo(
+    () => (pageView && pages && pages.length > 0 ? buildPageLayout({ ...chart, pages }) : null),
+    [pageView, pages, chart],
+  );
+
+  const togglePageView = async () => {
+    if (pageView) {
+      setPageView(false);
+      return;
+    }
+    if (pages && pages.length > 0) {
+      setPageView(true);
+      return;
+    }
+    const ac = new AbortController();
+    pageAbort.current?.abort();
+    pageAbort.current = ac;
+    setLoadingPages(true);
+    try {
+      const pdf = await getPdf(chartId);
+      if (ac.signal.aborted) return;
+      if (!pdf) {
+        setNotice({ kind: 'error', text: 'Не удалось определить границы листов' });
+        return;
+      }
+      const parsed = await parseInWorker(await pdf.arrayBuffer(), undefined, ac.signal);
+      if (ac.signal.aborted) return;
+      if (parsed.kind !== 'chart' || !parsed.chart.pages || parsed.chart.pages.length === 0) {
+        setNotice({ kind: 'error', text: 'Не удалось определить границы листов' });
+        return;
+      }
+      const found = parsed.chart.pages;
+      await updateChart({ ...stored, chart: { ...chart, pages: found } }).catch(() => {});
+      if (ac.signal.aborted) return;
+      setPages(found);
+      setPageView(true);
+    } catch {
+      if (!ac.signal.aborted) setNotice({ kind: 'error', text: 'Не удалось определить границы листов' });
+    } finally {
+      if (pageAbort.current === ac) pageAbort.current = null;
+      if (!ac.signal.aborted) setLoadingPages(false);
+    }
+  };
 
   const pending = stroke && stroke.value !== null ? { value: stroke.value, cells: stroke.cells } : undefined;
-  const renderState: RenderState = { chart, colors, progress, viewport, selected, highlight, pending };
+  const renderState: RenderState = { chart, colors, progress, viewport, selected, highlight, pending, pageLayout };
   const highlightRow = highlight === null ? undefined : rows.find((r) => r.index === highlight);
 
   const onTap = (cell: Cell | null) => (cell ? session.tap(cell.col, cell.row) : session.clearSelection());
@@ -306,6 +357,11 @@ function ChartView({
           Читаю файл…
         </div>
       )}
+      {loadingPages && (
+        <div className="banner banner--info" role="status">
+          Определяю границы листов…
+        </div>
+      )}
 
       {/* The scheme stays mounted on the key tab so zoom and position survive. */}
       <section className="cs__scheme" hidden={tab !== 'scheme'}>
@@ -324,9 +380,20 @@ function ChartView({
               Отмечать
             </button>
           </div>
-          <button type="button" className="btn" disabled={!canUndo(progress)} onClick={session.undo}>
-            Отменить
-          </button>
+          <div className="toolbar__right">
+            <button
+              type="button"
+              className="btn btn--toggle"
+              aria-pressed={pageView}
+              disabled={loadingPages}
+              onClick={() => void togglePageView()}
+            >
+              Листы
+            </button>
+            <button type="button" className="btn" disabled={!canUndo(progress)} onClick={session.undo}>
+              Отменить
+            </button>
+          </div>
         </div>
         <div className="cs__canvas">
           <ChartCanvas state={renderState} mode={mode} onViewport={setViewport} onTap={onTap} onStroke={onStroke} />

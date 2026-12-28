@@ -11,6 +11,10 @@
   --chart-selection: #2563eb;
   --chart-center-band: #e11d481a;
   --chart-center-line: #e11d4899;
+  --chart-page-border: #00000040;
+  --chart-badge-bg: #ffffffd9;
+  --chart-badge-done: #15803d;
+  --chart-badge-muted: #57534e;
   --chart-ruler-bg: #f5f5f4;
   --chart-ruler-ink: #57534e;
   --chart-ruler-mark-bg: #2563eb;
@@ -39,6 +43,10 @@
     --chart-selection: #60a5fa;
     --chart-center-band: #fb718524;
     --chart-center-line: #fb7185a6;
+    --chart-page-border: #ffffff38;
+    --chart-badge-bg: #1c1917d9;
+    --chart-badge-done: #4ade80;
+    --chart-badge-muted: #a8a29e;
     --chart-ruler-bg: #292524;
     --chart-ruler-ink: #a8a29e;
     --chart-ruler-mark-bg: #60a5fa;

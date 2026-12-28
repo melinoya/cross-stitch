@@ -1,7 +1,7 @@
 // Whole-document parse: chart sheets -> one cell grid, key pages -> key.
 // Runs in a Web Worker (see parse.worker.ts) and in Node tests.
 import { getDocument, VerbosityLevel } from 'pdfjs-dist';
-import type { Chart, KeyEntry, ParseResult, SymbolId } from '../types';
+import type { Chart, ChartPage, KeyEntry, ParseResult, SymbolId } from '../types';
 import { extractGlyphs, hasImages, PDF_DOCUMENT_OPTIONS } from './glyphs';
 import { readDeclaredSize, readKeyPage, readTitle } from './key';
 import { readSheet, type Sheet } from './sheet';
@@ -31,7 +31,36 @@ export interface ChartParts {
  * Symbol order: `symbols[0]` = '' (empty cell), then chart symbols in key
  * order, then symbols missing from the key in row-major order of first cell.
  */
-export function assembleChart(parts: ChartParts): ParseResult {
+/** Unique sheet bounding boxes in 0-based design coordinates, reading order. */
+const extractPages = (sheets: readonly Sheet[], minCol: number, minRow: number): ChartPage[] => {
+  const seen = new Set<string>();
+  const pages: ChartPage[] = [];
+  for (const s of sheets) {
+    let c0 = Infinity;
+    let r0 = Infinity;
+    let c1 = -Infinity;
+    let r1 = -Infinity;
+    for (const c of s.cells) {
+      if (c.col < c0) c0 = c.col;
+      if (c.row < r0) r0 = c.row;
+      if (c.col > c1) c1 = c.col;
+      if (c.row > r1) r1 = c.row;
+    }
+    if (c0 === Infinity) continue;
+    const col = c0 - minCol;
+    const row = r0 - minRow;
+    const width = c1 - c0 + 1;
+    const height = r1 - r0 + 1;
+    const key = `${col},${row},${width},${height}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    pages.push({ col, row, width, height });
+  }
+  pages.sort((a, b) => a.row - b.row || a.col - b.col);
+  return pages;
+};
+
+export const assembleChart = (parts: ChartParts): ParseResult => {
   const { sheets, key, title, declaredSize } = parts;
   let minCol = Infinity;
   let minRow = Infinity;
@@ -94,7 +123,8 @@ export function assembleChart(parts: ChartParts): ParseResult {
   const cells = new Uint16Array(width * height);
   for (let i = 0; i < grid.length; i++) cells[i] = finalIndex[grid[i]];
 
-  const chart: Chart = { title, width, height, symbols, cells, key };
+  const pages = extractPages(sheets, minCol, minRow);
+  const chart: Chart = { title, width, height, symbols, cells, key, pages };
   return {
     kind: 'chart',
     chart,
@@ -108,7 +138,7 @@ export function assembleChart(parts: ChartParts): ParseResult {
 }
 
 /** Human-readable reason for a pdf.js / parser exception. */
-function describeError(e: unknown): string {
+const describeError = (e: unknown): string => {
   const name = e instanceof Error ? e.name : '';
   if (name === 'PasswordException') return 'файл защищён паролем';
   if (name === 'InvalidPDFException') return 'файл повреждён или это не PDF';
@@ -120,23 +150,21 @@ function describeError(e: unknown): string {
 /** Error whose message is already user-facing (no describeError wrapping). */
 type PageError = Error & { readonly userFacing: true };
 
-function pageError(message: string): PageError {
-  return Object.assign(new Error(message), { userFacing: true as const });
-}
+const pageError = (message: string): PageError =>
+  Object.assign(new Error(message), { userFacing: true as const });
 
-function isPageError(e: unknown): e is PageError {
-  return e instanceof Error && (e as Partial<PageError>).userFacing === true;
-}
+const isPageError = (e: unknown): e is PageError =>
+  e instanceof Error && (e as Partial<PageError>).userFacing === true;
 
 /**
  * Parses a MacStitch / WinStitch chart PDF. Never throws: any failure becomes
  * `{ kind: 'error' }` with a message for the user. `onProgress` is called once
  * per page after it is processed.
  */
-export async function parseChartPdf(
+export const parseChartPdf = async (
   data: ArrayBuffer,
   onProgress?: (done: number, total: number) => void,
-): Promise<ParseResult> {
+): Promise<ParseResult> => {
   let task: ReturnType<typeof getDocument> | null = null;
   try {
     task = getDocument({

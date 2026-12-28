@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyMarks, createProgress } from '../../src/core/progress';
 import {
-  _resetDbForTests, deleteChart, findChartByHash, getChart, listCharts, loadProgress,
+  _resetDbForTests, deleteChart, findChartByHash, getChart, getPdf, listCharts, loadProgress,
   saveChart, saveProgress, sha256, updateChart, type StoredChart,
 } from '../../src/core/storage';
 import { createSaveScheduler } from '../../src/core/saveScheduler';
@@ -39,6 +39,7 @@ describe('storage', () => {
     const key = [{ symbol: 'ursa:A', brand: 'DMC', code: '310', name: 'Black' }];
     await updateChart({ ...stored, chart: { ...stored.chart, key } });
     expect((await getChart('c1'))?.chart.key).toEqual(key);
+    expect(await (await getPdf('c1'))?.text()).toBe('pdf');
     expect(await listCharts()).toHaveLength(1);
     expect((await loadProgress('c1', 4)).count).toBe(1);
   });

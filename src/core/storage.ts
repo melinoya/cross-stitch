@@ -23,7 +23,7 @@ interface KrestikDB extends DBSchema {
 const DB_NAME = 'krestik';
 let dbPromise: Promise<IDBPDatabase<KrestikDB>> | null = null;
 
-function db(): Promise<IDBPDatabase<KrestikDB>> {
+const db = (): Promise<IDBPDatabase<KrestikDB>> => {
   dbPromise ??= openDB<KrestikDB>(DB_NAME, 1, {
     upgrade(d) {
       d.createObjectStore('charts', { keyPath: 'id' }).createIndex('pdfHash', 'pdfHash');
@@ -32,38 +32,35 @@ function db(): Promise<IDBPDatabase<KrestikDB>> {
     },
   });
   return dbPromise;
-}
+};
 
 /** Test helper: closes and deletes the database. */
-export async function _resetDbForTests(): Promise<void> {
+export const _resetDbForTests = async (): Promise<void> => {
   if (dbPromise) (await dbPromise).close();
   dbPromise = null;
   await deleteDB(DB_NAME);
-}
+};
 
-export async function saveChart(c: StoredChart, pdf: Blob): Promise<void> {
+export const saveChart = async (c: StoredChart, pdf: Blob): Promise<void> => {
   const tx = (await db()).transaction(['charts', 'pdfs'], 'readwrite');
   await Promise.all([tx.objectStore('charts').put(c), tx.objectStore('pdfs').put(pdf, c.id), tx.done]);
-}
+};
 
-/** Replaces the chart record only (key edits); the PDF and progress stay. */
-export async function updateChart(c: StoredChart): Promise<void> {
+/** Replaces the chart record only (key edits / backfilled pages); the PDF and progress stay. */
+export const updateChart = async (c: StoredChart): Promise<void> => {
   await (await db()).put('charts', c);
-}
+};
 
-export async function findChartByHash(hash: string): Promise<StoredChart | undefined> {
-  return (await db()).getFromIndex('charts', 'pdfHash', hash);
-}
+export const getPdf = async (id: string): Promise<Blob | undefined> => (await db()).get('pdfs', id);
 
-export async function getChart(id: string): Promise<StoredChart | undefined> {
-  return (await db()).get('charts', id);
-}
+export const findChartByHash = async (hash: string): Promise<StoredChart | undefined> =>
+  (await db()).getFromIndex('charts', 'pdfHash', hash);
 
-export async function listCharts(): Promise<StoredChart[]> {
-  return (await db()).getAll('charts');
-}
+export const getChart = async (id: string): Promise<StoredChart | undefined> => (await db()).get('charts', id);
 
-export async function deleteChart(id: string): Promise<void> {
+export const listCharts = async (): Promise<StoredChart[]> => (await db()).getAll('charts');
+
+export const deleteChart = async (id: string): Promise<void> => {
   const tx = (await db()).transaction(['charts', 'pdfs', 'progress'], 'readwrite');
   await Promise.all([
     tx.objectStore('charts').delete(id),
@@ -71,19 +68,19 @@ export async function deleteChart(id: string): Promise<void> {
     tx.objectStore('progress').delete(id),
     tx.done,
   ]);
-}
+};
 
-export async function loadProgress(id: string, size: number): Promise<Progress> {
+export const loadProgress = async (id: string, size: number): Promise<Progress> => {
   const s = await (await db()).get('progress', id);
   if (!s || s.stitched.length !== size || s.markedAt.length !== size) return createProgress(size);
   return createProgress(size, s.stitched, s.markedAt);
-}
+};
 
-export async function saveProgress(id: string, p: Progress): Promise<void> {
+export const saveProgress = async (id: string, p: Progress): Promise<void> => {
   await (await db()).put('progress', { stitched: p.stitched, markedAt: p.markedAt }, id);
-}
+};
 
-export async function sha256(data: ArrayBuffer): Promise<string> {
+export const sha256 = async (data: ArrayBuffer): Promise<string> => {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
   return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
-}
+};

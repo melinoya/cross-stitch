@@ -1,9 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './chart.css';
 import { type GestureEvent, type Mode, createGestureRecognizer } from './gestures';
+import { type PageLayout, cellAtInPages, convertViewport } from './pageLayout';
 import { type RenderState, type Theme, DEFAULT_THEME, createRenderCache, drawChart, readTheme } from './renderer';
 import { Ruler } from './Rulers';
-import { type Cell, type Viewport, cellAt, cellLine, clampPan, fitViewport, zoomAt } from './viewport';
+import {
+  type Cell,
+  type Viewport,
+  MIN_SCALE,
+  PAGE_MIN_SCALE,
+  cellAt,
+  cellLine,
+  clampPan,
+  fitViewport,
+  zoomAt,
+} from './viewport';
 
 export type StrokePhase = 'start' | 'move' | 'end';
 
@@ -37,7 +48,7 @@ interface Size {
 }
 
 /** Chart canvas with rulers; redraws at most once per animation frame. */
-export function ChartCanvas({ state, mode, onViewport, onTap, onStroke }: ChartCanvasProps) {
+export const ChartCanvas = ({ state, mode, onViewport, onTap, onStroke }: ChartCanvasProps) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -102,20 +113,33 @@ export function ChartCanvas({ state, mode, onViewport, onTap, onStroke }: ChartC
     canvas.height = Math.round(size.h * size.dpr);
   }, [size]);
 
-  // ---- initial fit per chart, re-clamp on resize
+  // ---- initial fit per chart, smooth conversion on pageLayout toggle, re-clamp on resize
   const fitted = useRef<RenderState['chart'] | null>(null);
+  const prevLayout = useRef<PageLayout | null>(state.pageLayout ?? null);
   useEffect(() => {
     if (size.w <= 0 || size.h <= 0) return;
     const { chart } = state;
+    const layout = state.pageLayout ?? null;
+    const worldW = layout ? layout.totalW : chart.width;
+    const worldH = layout ? layout.totalH : chart.height;
+    const minScale = layout ? PAGE_MIN_SCALE : MIN_SCALE;
+
     if (fitted.current !== chart) {
       fitted.current = chart;
-      emit(fitViewport(size.w, size.h, chart.width, chart.height));
+      prevLayout.current = layout;
+      emit(fitViewport(size.w, size.h, worldW, worldH, minScale));
+      return;
+    }
+    if (prevLayout.current !== layout) {
+      const from = prevLayout.current;
+      prevLayout.current = layout;
+      emit(convertViewport(viewport.current, size.w, size.h, from, layout, chart.width, chart.height));
       return;
     }
     const v = viewport.current;
-    const clamped = clampPan(v, size.w, size.h, chart.width, chart.height);
+    const clamped = clampPan(v, size.w, size.h, worldW, worldH);
     if (clamped !== v) emit(clamped);
-  }, [state.chart, size]);
+  }, [state.chart, state.pageLayout, size]);
 
   // ---- drawing
   const frame = useRef(0);
@@ -140,21 +164,25 @@ export function ChartCanvas({ state, mode, onViewport, onTap, onStroke }: ChartC
   );
 
   // ---- gestures
-  function emit(v: Viewport) {
+  const emit = (v: Viewport) => {
     viewport.current = v;
     live.current.onViewport(v);
-  }
+  };
 
   const stroke = useRef<{ started: boolean; last: Cell | null }>({ started: false, last: null });
 
-  function cellOf(px: number, py: number): Cell | null {
-    const { chart } = live.current.state;
+  const cellOf = (px: number, py: number): Cell | null => {
+    const { chart, pageLayout } = live.current.state;
+    if (pageLayout) return cellAtInPages(viewport.current, px, py, pageLayout);
     return cellAt(viewport.current, px, py, chart.width, chart.height);
-  }
+  };
 
-  function handle(events: GestureEvent[]) {
+  const handle = (events: GestureEvent[]) => {
     const { state: s, size: z, onTap: tap, onStroke: strokeCb } = live.current;
-    const { width, height } = s.chart;
+    const layout = s.pageLayout ?? null;
+    const worldW = layout ? layout.totalW : s.chart.width;
+    const worldH = layout ? layout.totalH : s.chart.height;
+    const minScale = layout ? PAGE_MIN_SCALE : MIN_SCALE;
     for (const e of events) {
       switch (e.type) {
         case 'tap':
@@ -162,11 +190,11 @@ export function ChartCanvas({ state, mode, onViewport, onTap, onStroke }: ChartC
           break;
         case 'pan': {
           const v = viewport.current;
-          emit(clampPan({ scale: v.scale, x: v.x + e.dx, y: v.y + e.dy }, z.w, z.h, width, height));
+          emit(clampPan({ scale: v.scale, x: v.x + e.dx, y: v.y + e.dy }, z.w, z.h, worldW, worldH));
           break;
         }
         case 'pinch':
-          emit(clampPan(zoomAt(viewport.current, e.factor, e.px, e.py), z.w, z.h, width, height));
+          emit(clampPan(zoomAt(viewport.current, e.factor, e.px, e.py, minScale), z.w, z.h, worldW, worldH));
           break;
         case 'stroke-start':
         case 'stroke-move': {
@@ -192,14 +220,15 @@ export function ChartCanvas({ state, mode, onViewport, onTap, onStroke }: ChartC
           break;
       }
     }
-  }
+  };
 
   const recognizer = useMemo(() => createGestureRecognizer(() => live.current.mode), []);
   const origin = useRef({ left: 0, top: 0 });
 
-  function point(e: React.PointerEvent): [number, number] {
-    return [e.clientX - origin.current.left, e.clientY - origin.current.top];
-  }
+  const point = (e: React.PointerEvent): [number, number] => [
+    e.clientX - origin.current.left,
+    e.clientY - origin.current.top,
+  ];
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -228,14 +257,18 @@ export function ChartCanvas({ state, mode, onViewport, onTap, onStroke }: ChartC
       const r = canvas.getBoundingClientRect();
       const unit = e.deltaMode === 1 ? 0.05 : e.deltaMode === 2 ? 1 : 0.0015;
       const factor = Math.exp(-e.deltaY * unit * (e.ctrlKey ? 4 : 1));
-      const v = zoomAt(viewport.current, factor, e.clientX - r.left, e.clientY - r.top);
-      emit(clampPan(v, z.w, z.h, s.chart.width, s.chart.height));
+      const layout = s.pageLayout ?? null;
+      const worldW = layout ? layout.totalW : s.chart.width;
+      const worldH = layout ? layout.totalH : s.chart.height;
+      const minScale = layout ? PAGE_MIN_SCALE : MIN_SCALE;
+      const v = zoomAt(viewport.current, factor, e.clientX - r.left, e.clientY - r.top, minScale);
+      emit(clampPan(v, z.w, z.h, worldW, worldH));
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
   }, []);
 
-  const { chart, selected } = state;
+  const { chart, selected, pageLayout } = state;
   return (
     <div ref={rootRef} className="chart-view" style={{ gridTemplateColumns: `${RULER_LEFT}px minmax(0, 1fr)`, gridTemplateRows: `${RULER_TOP}px minmax(0, 1fr)` }}>
       <div className="chart-view__corner" />
@@ -248,6 +281,7 @@ export function ChartCanvas({ state, mode, onViewport, onTap, onStroke }: ChartC
         dpr={size.dpr}
         selected={selected ? selected.col : null}
         theme={theme}
+        layout={pageLayout}
       />
       <Ruler
         axis="y"
@@ -258,6 +292,7 @@ export function ChartCanvas({ state, mode, onViewport, onTap, onStroke }: ChartC
         dpr={size.dpr}
         selected={selected ? selected.row : null}
         theme={theme}
+        layout={pageLayout}
       />
       <div ref={areaRef} className="chart-view__area">
         <canvas

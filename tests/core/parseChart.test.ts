@@ -10,6 +10,9 @@ describe.skipIf(!hasFixture('what-dwells.pdf'))('What Dwells in the Dark', () =>
   test('size, cells and report', async () => {
     const r = await parsedWhatDwells();
     expect([r.chart.width, r.chart.height]).toEqual([386, 500]);
+    expect(r.chart.pages).toHaveLength(49);
+    expect(r.chart.pages![0]).toMatchObject({ col: 0, row: 0 });
+    expect(r.chart.pages!.reduce((sum, p) => sum + p.width * p.height, 0)).toBe(386 * 500);
     expect(r.chart.cells).toHaveLength(386 * 500);
     expect(countFilled(r.chart)).toBe(193000);
     expect(r.report).toMatchObject({
@@ -50,6 +53,8 @@ describe.skipIf(!hasFixture('stained-glass-dragon.pdf'))('Stained Glass Dragon',
     expect(symbolAt(d.chart, 0, 0)).toBe('ursa:' + String.fromCodePoint(0x192));
     expect(d.report).toMatchObject({ sheetCount: 25, copiesFound: 1, offLatticeGlyphs: 0 });
     expect(d.chart.title).toBe('Stained Glass Dragon');
+    expect(d.chart.pages).toHaveLength(25);
+    expect(d.chart.pages!.reduce((sum, p) => sum + p.width * p.height, 0)).toBe(320 * 400);
   });
 });
 
